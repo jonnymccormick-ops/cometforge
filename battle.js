@@ -6,7 +6,7 @@ import {
   mechStats, makeEnemyMech,
 } from './data.js';
 import { buildMech, buildDrone, buildPickup } from './models.js';
-import { GFX, solid, glow as glowMat, glowColor, toonColor, boxGeo, outlineMat, skyDome, groundTexture } from './gfx.js';
+import { GFX, solid, glow as glowMat, glowColor, toonColor, boxGeo, outlineMat, skyDome, groundTexture, useEnv, castShadows } from './gfx.js';
 
 const V = () => new THREE.Vector3();
 const tmp1 = new THREE.Vector3(), tmp2 = new THREE.Vector3(), tmp3 = new THREE.Vector3();
@@ -29,11 +29,13 @@ class Blocks {
     let total = 0;
     for (let k = 0; k < GRID * GRID; k++) total += Math.min(map.h[k] || 0, MAX_H);
     const geo = GFX.fancy ? boxGeo(CELL * 0.95, CELL * 0.95, CELL * 0.95) : new THREE.BoxGeometry(CELL * 0.97, CELL * 0.97, CELL * 0.97);
-    const mat = solid(0xffffff, { map: windowTexture() });
+    const mat = solid(0xffffff, { map: windowTexture(), metalness: 0.35, roughness: 0.55 });
+    this.mat = mat;
     this.mesh = new THREE.InstancedMesh(geo, mat, Math.max(total, 1));
     this.mesh.count = total;
+    if (GFX.shadows) { this.mesh.castShadow = true; this.mesh.receiveShadow = true; }
     if (GFX.fancy) {
-      // Cartoon outlines share the same block positions.
+      // Thin outlines share the same block positions.
       this.outline = new THREE.InstancedMesh(geo, outlineMat(0.1, true), Math.max(total, 1));
       this.outline.instanceMatrix = this.mesh.instanceMatrix;
       this.outline.count = total;
@@ -47,7 +49,7 @@ class Blocks {
     for (let j = 0; j < GRID; j++) for (let i = 0; i < GRID; i++) {
       const h = Math.min(map.h[j * GRID + i] || 0, MAX_H);
       const c = { ids: [], hp: [], y: [] };
-      const tint = toonColor(theme.block[(i * 7 + j * 3) % theme.block.length], 0.18, 0.06).getHex();
+      const tint = toonColor(theme.block[(i * 7 + j * 3) % theme.block.length], 0.1, 0.04).getHex();
       for (let l = 0; l < h; l++) {
         c.ids.push(n); c.hp.push(BLOCK_HP); c.y.push(l * CELL + CELL / 2);
         this.place(n, cellCentre(i), l * CELL + CELL / 2, cellCentre(j), 1);
@@ -136,14 +138,22 @@ function windowTexture() {
     c.width = c.height = 64;
     const g = c.getContext && c.getContext('2d');
     if (!g) return null;
-    g.fillStyle = '#e4e4e4'; g.fillRect(0, 0, 64, 64);
-    g.fillStyle = '#c4c4c4'; g.fillRect(0, 0, 64, 5); g.fillRect(0, 59, 64, 5);
-    const rr = (x, y, w, h, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.fill(); };
-    for (let y = 0; y < 2; y++) for (let x = 0; x < 3; x++) {
-      g.fillStyle = '#5a5a5a'; rr(5 + x * 19, 11 + y * 24, 15, 17, 4);
-      g.fillStyle = Math.random() < 0.35 ? '#fff0a8' : '#9fd8ff'; rr(6 + x * 19, 12 + y * 24, 13, 15, 3.5);
-      g.fillStyle = 'rgba(255,255,255,0.7)'; g.fillRect(8 + x * 19, 14 + y * 24, 3, 6);
+    // Sci-fi wall panel: armour plates, seams, a lit window band and vents.
+    c.width = c.height = 128;
+    g.fillStyle = '#d8dbe0'; g.fillRect(0, 0, 128, 128);
+    g.fillStyle = '#c2c6cd'; g.fillRect(0, 0, 64, 64); g.fillRect(64, 64, 64, 64);
+    g.fillStyle = '#7d828c'; g.fillRect(0, 0, 128, 3); g.fillRect(0, 125, 128, 3); g.fillRect(0, 0, 3, 128); g.fillRect(125, 0, 3, 128); g.fillRect(62, 0, 3, 40);
+    g.fillStyle = '#2b2f38'; g.fillRect(8, 44, 112, 30);
+    for (let x = 0; x < 4; x++) {
+      const lit = Math.random() < 0.55;
+      g.fillStyle = lit ? (Math.random() < 0.5 ? '#ffd88a' : '#8fd6ff') : '#3c4658';
+      g.fillRect(11 + x * 27.5, 47, 24, 24);
+      g.fillStyle = 'rgba(255,255,255,0.25)'; g.fillRect(11 + x * 27.5, 47, 24, 4);
     }
+    g.fillStyle = '#9aa0aa';
+    for (let k = 0; k < 6; k++) g.fillRect(14 + k * 8, 92, 5, 18);
+    g.fillStyle = '#ff8a2a'; g.fillRect(84, 96, 30, 6);
+    g.fillStyle = '#7d828c'; g.fillRect(80, 88, 38, 2);
     winTex = new THREE.CanvasTexture(c);
     winTex.colorSpace = THREE.SRGBColorSpace;
   } catch (e) { winTex = false; }
@@ -154,7 +164,7 @@ function windowTexture() {
 class Particles {
   constructor(scene, max = 700) {
     this.max = max;
-    const pgeo = GFX.fancy ? new THREE.IcosahedronGeometry(0.62, 1) : new THREE.BoxGeometry(1, 1, 1);
+    const pgeo = GFX.fancy ? new THREE.IcosahedronGeometry(0.7, 0) : new THREE.BoxGeometry(1, 1, 1);
     this.mesh = new THREE.InstancedMesh(pgeo, new THREE.MeshBasicMaterial({ color: GFX.fancy ? glowColor(0xffffff, 1.15) : 0xffffff }), max);
     this.p = [];
     this.free = [];
@@ -254,10 +264,21 @@ export class Battle {
     const ice = th.hazard === 'ice';
     sc.fog = new THREE.Fog(toonColor(th.fog, 0.15, 0.04), ice ? 50 : 80, ice ? 210 : 320);
     if (GFX.fancy) { this.sky = skyDome(th.sky, th.fog); sc.add(this.sky); }
-    sc.add(new THREE.HemisphereLight(0xffffff, th.ground, GFX.fancy ? 1.25 : 1.15));
-    const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+    sc.add(new THREE.HemisphereLight(0xffffff, th.ground, GFX.fancy ? 0.9 : 1.15));
+    const sun = new THREE.DirectionalLight(0xfff4e6, GFX.fancy ? 2.4 : 1.6);
     sun.position.set(60, 120, 40);
     sc.add(sun);
+    useEnv(sc, 0.6);
+    if (GFX.shadows) {
+      // Real shadows in a box that follows the player around.
+      sun.castShadow = true;
+      sun.shadow.mapSize.set(2048, 2048);
+      const sh = sun.shadow.camera;
+      sh.left = -75; sh.right = 75; sh.top = 75; sh.bottom = -75; sh.near = 20; sh.far = 320;
+      sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.35;
+      sc.add(sun.target);
+      this.sun = sun;
+    }
     this.flash = new THREE.PointLight(0xccddff, 0, 120);
     sc.add(this.flash);
 
@@ -266,6 +287,7 @@ export class Battle {
     if (gtex) gtex.repeat.set(gsize / (CELL * 2), gsize / (CELL * 2));
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(gsize, gsize), gtex ? solid(0xffffff, { map: gtex }) : new THREE.MeshLambertMaterial({ color: th.ground }));
     ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = GFX.shadows;
     sc.add(ground);
     if (!gtex) {
       // Street grid lines so the ground does not look empty.
@@ -297,7 +319,7 @@ export class Battle {
     moon.position.set(-180, 160, -320);
     sc.add(moon);
     if (GFX.fancy) {
-      // Cartoon planet ring.
+      // Planet ring.
       const pr = new THREE.Mesh(new THREE.TorusGeometry(48, 3, 6, 48), new THREE.MeshBasicMaterial({ color: new THREE.Color(th.planet || '#ffffff').offsetHSL(0.05, 0, 0.1), fog: false }));
       pr.position.copy(moon.position); pr.rotation.set(1.2, 0.3, 0.2);
       sc.add(pr);
@@ -405,6 +427,7 @@ export class Battle {
     if (st.titan || boss) m.titan = true;
     model.root.position.set(x, m.alt, z);
     this.scene.add(model.root);
+    castShadows(model.root, false);
     // Health bar for everything except the mech you drive.
     const barBg = new THREE.Sprite(new THREE.SpriteMaterial({ color: 0x111111, depthTest: false }));
     const bar = new THREE.Sprite(new THREE.SpriteMaterial({ color: team ? 0xff4a3a : 0x5fe08a, depthTest: false }));
@@ -1278,6 +1301,12 @@ export class Battle {
     if (this.shakeAmt) this.camera.position.add(new THREE.Vector3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).multiplyScalar(this.shakeAmt * 0.6));
     this.camera.lookAt(tmp1.copy(this.camPos).add(dir));
     if (this.sky) this.sky.position.copy(this.camera.position);
+    if (this.sun) {
+      // Snap to whole units so the shadow edges don't shimmer.
+      const sx = Math.round(p.pos.x / 4) * 4, sz = Math.round(p.pos.z / 4) * 4;
+      this.sun.position.set(sx + 60, 120, sz + 40);
+      this.sun.target.position.set(sx, 0, sz);
+    }
     this.camDist = dist;
   }
 

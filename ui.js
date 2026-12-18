@@ -4,7 +4,8 @@ import * as THREE from 'three';
 import * as D from './data.js';
 import { Battle } from './battle.js';
 import { buildMech } from './models.js';
-import { GFX, setGfx, solid, glow as glowMat, skyDome, addOutlines } from './gfx.js';
+import { GFX, setGfx, solid, metal, glow as glowMat, skyDome, addOutlines, makeEnv, useEnv, castShadows } from './gfx.js';
+import { buildHangar, buildWorkshop } from './sets.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -127,28 +128,64 @@ function pay(c, s = 0) { if (!canPay(c, s)) return false; save.credits -= c; sav
 function setupPreview() {
   const sc = new THREE.Scene();
   const fancy = GFX.fancy;
-  sc.background = new THREE.Color(fancy ? 0x1a2350 : 0x0b1020);
-  sc.fog = new THREE.Fog(fancy ? 0x2a2f66 : 0x0b1020, 40, 160);
-  if (fancy) sc.add(skyDome(0x0c1238, 0x3a3478, 300));
-  sc.add(new THREE.HemisphereLight(0xdde8ff, 0x202840, fancy ? 1.4 : 1.3));
-  const key = new THREE.DirectionalLight(0xffffff, 1.6); key.position.set(10, 20, 14); sc.add(key);
-  const rim = new THREE.DirectionalLight(0xff9a50, 1.2); rim.position.set(-14, 8, -10); sc.add(rim);
-  const pad = new THREE.Mesh(new THREE.CylinderGeometry(7, 7.6, 0.8, fancy ? 48 : 40), solid(fancy ? 0x3a4a80 : 0x1a2440));
-  pad.position.y = -0.4; sc.add(pad);
+  sc.add(new THREE.HemisphereLight(0xdde8ff, 0x202840, fancy ? 0.9 : 1.3));
+  const key = new THREE.DirectionalLight(0xfff4e6, fancy ? 2.4 : 1.6); key.position.set(10, 26, 14); sc.add(key);
+  const rim = new THREE.DirectionalLight(0xff9a50, fancy ? 1.6 : 1.2); rim.position.set(-14, 8, -10); sc.add(rim);
+  if (GFX.shadows) {
+    key.castShadow = true; key.shadow.mapSize.set(1024, 1024);
+    const sh = key.shadow.camera; sh.left = -22; sh.right = 22; sh.top = 30; sh.bottom = -6; sh.near = 5; sh.far = 80;
+    key.shadow.bias = -0.0005; key.shadow.normalBias = 0.3;
+  }
+  useEnv(sc, 0.55);
+  const pad = new THREE.Mesh(new THREE.CylinderGeometry(7, 7.6, 0.8, fancy ? 48 : 40), metal(fancy ? 0x3a4560 : 0x1a2440, { roughness: 0.5 }));
+  pad.position.y = -0.4; pad.receiveShadow = GFX.shadows; sc.add(pad);
   if (fancy) addOutlines(pad, 0.08);
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(7.1, fancy ? 0.16 : 0.12, 8, 60), glowMat(0xff7a1a, 1.6));
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(7.1, 0.12, 8, 60), glowMat(0xff7a1a, 1.6));
   ring.rotation.x = Math.PI / 2; ring.position.y = 0.02; sc.add(ring);
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), solid(fancy ? 0x26305e : 0x101830));
-  floor.rotation.x = -Math.PI / 2; floor.position.y = -0.8; sc.add(floor);
+  // The space backdrop for the home screen.
+  const home = new THREE.Group();
+  if (fancy) home.add(skyDome(0x070b1e, 0x2a2350, 300));
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), solid(fancy ? 0x1c2236 : 0x101830));
+  floor.rotation.x = -Math.PI / 2; floor.position.y = -0.8; floor.receiveShadow = GFX.shadows; home.add(floor);
   if (!fancy) {
     const n = 500, pos = new Float32Array(n * 3);
     for (let k = 0; k < n; k++) { const a = Math.random() * Math.PI * 2, r = 80 + Math.random() * 60; pos[k * 3] = Math.cos(a) * r; pos[k * 3 + 1] = Math.random() * 80 + 5; pos[k * 3 + 2] = Math.sin(a) * r; }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    sc.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 0.7, fog: false })));
+    home.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 0.7, fog: false })));
   }
+  sc.add(home);
   preview.scene = sc;
   preview.pad = pad;
+  preview.sets = { home: { group: home, fog: [fancy ? 0x2a2350 : 0x0b1020, 40, 160], bg: fancy ? 0x101530 : 0x0b1020 } };
+  preview.set = null;
   preview.camera = new THREE.PerspectiveCamera(40, 1, 0.5, 400);
+  setPreviewSet(screen === 'hangar' || screen === 'workshop' ? screen : 'home');
+}
+
+// The 3D room behind the menu: space for home, a hangar, or the workshop.
+function setPreviewSet(name) {
+  if (!preview.scene) return;
+  const key = name === 'hangar' || name === 'workshop' ? name : 'home';
+  if (!preview.sets[key]) {
+    const set = key === 'hangar' ? buildHangar() : buildWorkshop();
+    castShadows(set.group);
+    preview.scene.add(set.group);
+    preview.sets[key] = set;
+  }
+  for (const [k, v] of Object.entries(preview.sets)) v.group.visible = k === key;
+  const set = preview.sets[key];
+  preview.set = set;
+  preview.scene.background = new THREE.Color(set.bg);
+  preview.scene.fog = new THREE.Fog(set.fog[0], set.fog[1], set.fog[2]);
+  if (key === 'hangar') parkSquad();
+}
+function parkSquad() {
+  const set = preview.sets?.hangar;
+  if (!set || !save) return;
+  const shown = preview.data?.uid;
+  const list = squadMechs().filter(m => m.uid !== shown);
+  set.park(list, D.CLANS[save.clan || 'thornroot'].color);
+  castShadows(set.group);
 }
 
 function previewMech(data) {
@@ -165,9 +202,11 @@ function previewMech(data) {
   const st = D.mechStats(data);
   if (st.fly) preview.mech.root.position.y = 1.5; else if (st.hover) preview.mech.root.position.y = 0.8;
   preview.scene.add(preview.mech.root);
+  castShadows(preview.mech.root, false);
   const s = D.CHASSIS[data.chassis].scale;
   const scale = s > 2 ? 1.6 : 1; // Titans are shown smaller so they fit
   preview.mech.root.scale.setScalar(s * scale / (s > 2 ? s / 1.9 : 1));
+  if (preview.set && preview.set === preview.sets?.hangar) parkSquad();
 }
 
 function framePreview() {
@@ -177,8 +216,10 @@ function framePreview() {
   const portrait = h > w;
   const m = preview.mech;
   const hgt = m ? m.height * m.root.scale.x + m.root.position.y : 6;
-  const dist = Math.max(14, hgt * 2.3) * (portrait ? 1.35 : 1);
-  cam.position.set(dist * 0.55, hgt * 0.75, dist);
+  const room = !!preview.set && preview.set !== preview.sets?.home;
+  cam.fov = room ? 60 : 40;
+  const dist = Math.max(14, hgt * 2.3) * (portrait ? 1.35 : 1) * (room ? 0.95 : 1);
+  cam.position.set(dist * 0.55, hgt * (room ? 0.95 : 0.75), dist);
   cam.lookAt(0, hgt * 0.45, 0);
   if (portrait) cam.setViewOffset(w, h, 0, h * 0.24, w, h);
   else if (preview.mode === 'left') cam.setViewOffset(w, h, w * 0.24, 0, w, h);
@@ -194,6 +235,7 @@ function show(name) {
   for (const s of SCREENS) $(s).classList.toggle('on', s === name);
   const withPreview = { home: 'right', hangar: 'left', workshop: 'left' };
   preview.mode = withPreview[name] || null;
+  if (preview.mode) setPreviewSet(name);
   for (const s of ['league', 'medals']) $(s).style.background = 'var(--bg)';
   RENDER[name]?.();
 }
@@ -242,8 +284,8 @@ function settings() {
   dialog(`<h2>Settings</h2>
     <p><label>Pilot name<br><input id="sName" maxlength="16" value="${esc(save.pilot)}"></label></p>
     <p><label><input type="checkbox" id="sSound" ${save.sound ? 'checked' : ''} style="min-height:auto;width:22px;height:22px;vertical-align:middle"> Sound effects</label></p>
-    <p>Graphics<br><span class="btns" style="justify-content:flex-start;margin:6px 0 0"><button id="gFancy" class="${save.gfx !== 'fast' ? 'go' : 'ghost'}">Cartoon</button><button id="gFast" class="${save.gfx === 'fast' ? 'go' : 'ghost'}">Fast</button></span></p>
-    <p class="note">Cartoon has rounded mechs, outlines and glowing lasers. Fast is simpler and smoother on older iPads.</p>
+    <p>Graphics<br><span class="btns" style="justify-content:flex-start;margin:6px 0 0"><button id="gFancy" class="${save.gfx !== 'fast' ? 'go' : 'ghost'}">Full</button><button id="gFast" class="${save.gfx === 'fast' ? 'go' : 'ghost'}">Fast</button></span></p>
+    <p class="note">Full has shiny metal mechs, real shadows and glowing lasers. Fast is simpler and smoother on older iPads.</p>
     <p class="note">Your progress saves in this browser on this device.</p>
     <div class="btns"><button class="go" id="sOk">Done</button><button class="ghost" id="sClan">Change clan</button><button class="ghost" id="sReset">Start over</button></div>`, () => {
     $('sOk').onclick = () => { save.pilot = ($('sName').value.trim() || 'Pilot').slice(0, 16); save.sound = $('sSound').checked; persist(); closeDialog(); show(screen); };
@@ -1004,6 +1046,7 @@ function step(dt) {
     if (battle.state !== 'play' && battle.endTimer > 2.2 && !resultShown) showResults();
   } else if (preview.mode && preview.scene) {
     if (preview.mech) preview.mech.root.rotation.y += dt * 0.5;
+    preview.set?.update?.(dt);
     framePreview();
     draw(preview.scene, preview.camera);
   }
@@ -1022,11 +1065,13 @@ function makeRenderer() {
   const canvas = $('view');
   if (window.__CF_TEST_RENDERER) return window.__CF_TEST_RENDERER(canvas);
   const r = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-  r.toneMapping = THREE.NoToneMapping;
+  r.toneMapping = THREE.ACESFilmicToneMapping;
+  r.toneMappingExposure = 1.15;
+  r.shadowMap.type = THREE.PCFSoftShadowMap;
   return r;
 }
 
-// ----- Graphics: cartoon glow, and stepping down if the device struggles -----
+// ----- Graphics: glow, shadows, and stepping down if the device struggles -----
 let composer = null, renderPass = null, slowMode = 0;
 const speed = { t: 0, n: 0, sum: 0 };
 function pixelRatio() {
@@ -1059,6 +1104,8 @@ function draw(scene, cam) {
 function applyGfx() {
   setGfx(save.gfx !== 'fast');
   slowMode = 0;
+  if (renderer.shadowMap) renderer.shadowMap.enabled = GFX.shadows;
+  makeEnv(renderer);
   renderer.setPixelRatio?.(pixelRatio());
   makeComposer();
   if (preview.scene) { setupPreview(); previewMech(preview.data); }
@@ -1077,6 +1124,7 @@ function watchSpeed(dt) {
     GFX.bloom = false; composer.dispose?.(); composer = null;
   } else {
     slowMode = 2; GFX.bloom = false; composer = null;
+    if (battle?.sun) { battle.sun.castShadow = false; }
     renderer.setPixelRatio?.(pixelRatio()); resize();
   }
   if (!speed.told) {
@@ -1092,6 +1140,8 @@ function start() {
   const first = !save;
   if (first) { save = D.newSave(); persist(); }
   setGfx(save.gfx !== 'fast');
+  if (renderer.shadowMap) renderer.shadowMap.enabled = GFX.shadows;
+  makeEnv(renderer);
   renderer.setPixelRatio?.(pixelRatio());
   makeComposer();
   setupPreview();
@@ -1108,7 +1158,7 @@ function start() {
 // Hooks for automated tests.
 window.__cf = {
   get save() { return save; }, set save(s) { save = s; }, get battle() { return battle; }, input, show, launch, makeMission, makeLeagueMission,
-  makeCustomMission, applyResult, step, mk, RENDER, closeDialog, get paused() { return paused; },
+  makeCustomMission, applyResult, step, mk, RENDER, closeDialog, preview, get paused() { return paused; },
 };
 
 start();

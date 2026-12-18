@@ -2,7 +2,7 @@
 // Every mech is made from boxes and cylinders, so it stays fast on an iPad.
 import * as THREE from 'three';
 import { CHASSIS, DEFAULT_PARTS, partTier } from './data.js';
-import { GFX, solid, glow as glowMat, boxGeo, addOutlines, blobShadow } from './gfx.js';
+import { GFX, solid, metal, glow as glowMat, boxGeo, addOutlines, blobShadow } from './gfx.js';
 
 const geoCache = new Map();
 function box(w, h, d) { return boxGeo(w, h, d); }
@@ -68,13 +68,13 @@ export function buildMech(chassisKey, opts = {}) {
   const darkCol = enemy || boss ? 0x22252b : 0x4a515c;
   const visorCol = enemy || boss ? 0xff3b30 : hex(paint?.visor, 0x5fe1ff);
 
-  const body = solid(bodyCol);
-  const trim = solid(trimCol);
-  const dark = solid(darkCol);
-  const eyeWhite = solid(0xffffff);
+  const body = metal(bodyCol);
+  const trim = metal(trimCol, { roughness: 0.42 });
+  const dark = metal(darkCol, { metalness: 0.5, roughness: 0.55 });
+  const glass = metal(0x0c1018, { metalness: 0.9, roughness: 0.12 });
   const glow = glowMat(visorCol);
   const flame = glowMat(0x7fdcff, 1.6, { transparent: true, opacity: 0.85 });
-  const mats = [body, trim, dark, eyeWhite];
+  const mats = [body, trim, dark, glass];
 
   const root = new THREE.Group();
   const legs = new THREE.Group();
@@ -134,14 +134,15 @@ export function buildMech(chassisKey, opts = {}) {
   part(box(tw * 0.8, 0.35, 2.0), trim, 0, 1.0 + th / 2 + 0.05, 0, torso);
   part(box(tw * 0.9, 0.4, 0.3), dark, 0, 0.5, -1.0, torso);
   // Cockpit window, then the head part on top.
-  // Big cartoon eyes on the front. Enemies get angry eyebrows.
+  // Cockpit: a dark glass canopy with a glowing visor slit and side lights.
+  const canopy = part(box(1.5, 0.62, 0.2), glass, 0, 1.45, -0.98, torso);
+  canopy.rotation.x = -0.12;
+  const slit = part(box(1.12, 0.1, 0.08), glow, 0, 1.47, -1.1, torso);
+  slit.userData.noOutline = true;
   for (const side of [-1, 1]) {
-    const eye = part(sphere(0.34), eyeWhite, side * 0.4, 1.42, -0.98, torso);
-    eye.scale.set(1, 1.15, 0.55);
-    const pupil = part(sphere(0.17), glow, side * 0.36, 1.38, -1.13, torso);
-    pupil.scale.set(1, 1.15, 0.5);
-    pupil.userData.noOutline = true;
-    if (enemy || boss) { const brow = part(box(0.6, 0.15, 0.16), dark, side * 0.42, 1.9, -1.0, torso); brow.rotation.z = side * 0.38; }
+    const lamp = part(box(0.14, 0.32, 0.08), glow, side * 0.62, 1.1, -1.06, torso);
+    lamp.userData.noOutline = true;
+    part(box(0.5, 0.08, 0.06), dark, side * 0.42, 0.85, -1.04, torso);
   }
   const headY = 1.0 + th / 2 + 0.25;
   const head = parts.head;
@@ -230,7 +231,7 @@ export function buildMech(chassisKey, opts = {}) {
   // Order muzzles right, left, shoulders so twin guns alternate.
   muzzles.sort((a, b) => a.parent.position.y - b.parent.position.y || b.parent.position.x - a.parent.position.x);
 
-  // Bold cartoon outlines, then a soft shadow on the ground.
+  // Thin ink outlines, then a soft shadow on the ground.
   const outlines = addOutlines(root, 0.055);
   root.add(blobShadow(2.6 * wide));
 

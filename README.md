@@ -28,7 +28,7 @@ Lead a clan, pick a squad of five mechs, and battle rival clans across the galax
 
 ## Graphics
 
-Cometforge uses a cartoon look: rounded mechs with big eyes, bold outlines, toon colours and glowing lasers. If an older iPad stutters, open Settings on the home screen and pick **Fast**. The game also turns the glow down by itself if a battle runs slowly.
+Cometforge has a sci-fi look: shiny metal mechs with glowing visors, real shadows, glowing lasers and explosions. The Hangar sits in a 3D mech hangar with your squad mates parked in their bays, and the Mech Workshop has robot welding arms, scaffolding, a tool wall and a blueprint screen. If an older iPad stutters, open Settings on the home screen and pick **Fast**. The game also turns the detail down by itself if a battle runs slowly.
 
 ## Saving
 
@@ -36,4 +36,4 @@ Progress saves in the browser on each device, the same as Fernhaven. Clearing th
 
 ## Files
 
-`index.html` (page, styles and screens), `ui.js` (menus, controls, main loop), `battle.js` (the battle), `models.js` (mech models), `gfx.js` (the cartoon look), `data.js` (all the game numbers). It uses three.js from a CDN, so it needs the internet the first time it loads.
+`index.html` (page, styles and screens), `ui.js` (menus, controls, main loop), `battle.js` (the battle), `models.js` (mech models), `gfx.js` (materials, shadows and glow), `sets.js` (the hangar and workshop rooms), `data.js` (all the game numbers). It uses three.js from a CDN, so it needs the internet the first time it loads.

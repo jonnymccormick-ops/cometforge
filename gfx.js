@@ -1,45 +1,62 @@
-// Cometforge: the cartoon look.
-// "Cartoon" (the default) uses rounded shapes, toon shading with bold dark
-// outlines, a gradient sky and a soft glow on lasers, visors and explosions.
-// "Fast" is the plain look for older iPads. The game switches to Fast by
-// itself if a battle starts to stutter.
+// Cometforge: the "Full" graphics look.
+// Full (the default) uses brushed-metal materials with reflections, bevelled
+// armour plates, thin ink outlines, real shadows, a gradient sky and glow on
+// lasers, visors and explosions. "Fast" is the plain look for older iPads.
+// The game turns things down by itself if a battle starts to stutter.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
-export const GFX = { fancy: true, bloom: true };
+export const GFX = { fancy: true, bloom: true, shadows: true, env: null };
 
 export function setGfx(fancy) {
   GFX.fancy = !!fancy;
   GFX.bloom = GFX.fancy;
+  GFX.shadows = GFX.fancy;
 }
 
-// Three-step shading, like a cartoon.
-let ramp = null;
-function toonRamp() {
-  if (!ramp) {
-    const data = new Uint8Array([90, 90, 90, 255, 175, 175, 175, 255, 255, 255, 255, 255]);
-    ramp = new THREE.DataTexture(data, 3, 1, THREE.RGBAFormat);
-    ramp.minFilter = ramp.magFilter = THREE.NearestFilter;
-    ramp.generateMipmaps = false;
-    ramp.needsUpdate = true;
-  }
-  return ramp;
+// Soft studio reflections for the metal. Made once per renderer.
+export function makeEnv(renderer) {
+  if (GFX.env || !renderer || !renderer.isWebGLRenderer) return GFX.env;
+  try {
+    const pm = new THREE.PMREMGenerator(renderer);
+    GFX.env = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+    pm.dispose();
+  } catch (e) { GFX.env = null; }
+  return GFX.env;
+}
+export function useEnv(scene, strength = 0.55) {
+  if (GFX.fancy && GFX.env) { scene.environment = GFX.env; scene.environmentIntensity = strength; }
 }
 
-// Colours are made a little brighter and bolder in Cartoon mode.
+// Colours get a small boost in Full mode.
 export function toonColor(hex, sat = 0.12, light = 0.03) {
   const c = new THREE.Color(hex);
-  if (GFX.fancy) c.offsetHSL(0, sat, light);
+  if (GFX.fancy) c.offsetHSL(0, sat * 0.3, light * 0.3);
   return c;
 }
 
 // Solid (lit) material.
 export function solid(hex, extra = {}) {
-  if (!GFX.fancy) return new THREE.MeshLambertMaterial(Object.assign({ color: hex }, extra));
-  return new THREE.MeshToonMaterial(Object.assign({ color: toonColor(hex), gradientMap: toonRamp() }, extra));
+  if (!GFX.fancy) { const { metalness, roughness, ...rest } = extra; return new THREE.MeshLambertMaterial(Object.assign({ color: hex }, rest)); }
+  return new THREE.MeshStandardMaterial(Object.assign({ color: hex, metalness: 0.15, roughness: 0.72 }, extra));
+}
+// Painted armour: shiny metal that picks up reflections.
+export function metal(hex, extra = {}) {
+  if (!GFX.fancy) return new THREE.MeshLambertMaterial({ color: hex });
+  return new THREE.MeshStandardMaterial(Object.assign({ color: hex, metalness: 0.62, roughness: 0.36 }, extra));
+}
+// Turn on real shadows for a whole scene's solid objects.
+export function castShadows(root, receive = true) {
+  if (!GFX.shadows) return;
+  root.traverse(o => {
+    if (!o.isMesh || o.userData.outline || o.userData.noShadow) return;
+    if (o.material && (o.material.isMeshBasicMaterial || o.material.transparent || o.material.isShaderMaterial)) return;
+    o.castShadow = true; o.receiveShadow = receive;
+  });
 }
 
-// Glowing things (visors, shots, lava, lasers). In Cartoon mode the colour
+// Glowing things (visors, shots, lava, lasers). In Full mode the colour
 // goes brighter than white so the glow effect makes it shine.
 export function glowColor(hex, boost = 1.7) {
   const c = new THREE.Color(hex);
@@ -54,26 +71,26 @@ export function glow(hex, boost = 1.7, extra = {}) {
   return new THREE.MeshBasicMaterial(Object.assign({ color: glowColor(hex, boost) }, extra));
 }
 
-// Rounded boxes in Cartoon mode, sharp boxes in Fast mode.
+// Bevelled boxes in Full mode, sharp boxes in Fast mode.
 const geoCache = new Map();
 export function boxGeo(w, h, d) {
   const k = `${GFX.fancy ? 'r' : 'b'}${w},${h},${d}`;
   if (!geoCache.has(k)) {
-    const r = Math.min(w, h, d) * 0.3;
-    geoCache.set(k, GFX.fancy ? new RoundedBoxGeometry(w, h, d, 3, r) : new THREE.BoxGeometry(w, h, d));
+    const r = Math.min(w, h, d) * 0.12;
+    geoCache.set(k, GFX.fancy ? new RoundedBoxGeometry(w, h, d, 2, r) : new THREE.BoxGeometry(w, h, d));
   }
   return geoCache.get(k);
 }
 
-// Bold outlines: a dark copy of each part, puffed out along its normals and
+// Thin ink outlines: a dark copy of each part, puffed out along its normals and
 // drawn inside out, so only the rim shows.
 const outlineMats = new Map();
 export function outlineMat(width = 0.06, instanced = false) {
   const k = width + (instanced ? 'i' : '');
   if (!outlineMats.has(k)) {
-    const m = new THREE.MeshBasicMaterial({ color: 0x14121c, side: THREE.BackSide });
+    const m = new THREE.MeshBasicMaterial({ color: 0x05060a, side: THREE.BackSide });
     m.onBeforeCompile = (sh) => {
-      sh.uniforms.outlineW = { value: width };
+      sh.uniforms.outlineW = { value: width * 0.45 };
       sh.vertexShader = 'uniform float outlineW;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed += normalize(normal) * outlineW;');
     };
     m.customProgramCacheKey = () => 'outline' + k;
@@ -107,7 +124,7 @@ export function blobShadow(radius) {
       const g = c.getContext && c.getContext('2d');
       if (g) {
         const grd = g.createRadialGradient(32, 32, 4, 32, 32, 32);
-        grd.addColorStop(0, 'rgba(0,0,0,0.55)'); grd.addColorStop(1, 'rgba(0,0,0,0)');
+        grd.addColorStop(0, 'rgba(0,0,0,0.4)'); grd.addColorStop(1, 'rgba(0,0,0,0)');
         g.fillStyle = grd; g.fillRect(0, 0, 64, 64);
         blobTex = new THREE.CanvasTexture(c);
       }
@@ -151,7 +168,7 @@ export function skyDome(skyHex, fogHex, radius = 600) {
   return g;
 }
 
-// Ground texture: soft cartoon tiles.
+// Ground texture: worn tiles.
 export function groundTexture(hex) {
   try {
     const c = document.createElement('canvas');
