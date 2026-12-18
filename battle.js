@@ -6,6 +6,7 @@ import {
   mechStats, makeEnemyMech,
 } from './data.js';
 import { buildMech, buildDrone, buildPickup } from './models.js';
+import { GFX, solid, glow as glowMat, glowColor, toonColor, boxGeo, outlineMat, skyDome, groundTexture } from './gfx.js';
 
 const V = () => new THREE.Vector3();
 const tmp1 = new THREE.Vector3(), tmp2 = new THREE.Vector3(), tmp3 = new THREE.Vector3();
@@ -27,10 +28,18 @@ class Blocks {
     this.cols = [];
     let total = 0;
     for (let k = 0; k < GRID * GRID; k++) total += Math.min(map.h[k] || 0, MAX_H);
-    const geo = new THREE.BoxGeometry(CELL * 0.97, CELL * 0.97, CELL * 0.97);
-    const mat = new THREE.MeshLambertMaterial({ color: 0xffffff, map: windowTexture() });
+    const geo = GFX.fancy ? boxGeo(CELL * 0.95, CELL * 0.95, CELL * 0.95) : new THREE.BoxGeometry(CELL * 0.97, CELL * 0.97, CELL * 0.97);
+    const mat = solid(0xffffff, { map: windowTexture() });
     this.mesh = new THREE.InstancedMesh(geo, mat, Math.max(total, 1));
     this.mesh.count = total;
+    if (GFX.fancy) {
+      // Cartoon outlines share the same block positions.
+      this.outline = new THREE.InstancedMesh(geo, outlineMat(0.1, true), Math.max(total, 1));
+      this.outline.instanceMatrix = this.mesh.instanceMatrix;
+      this.outline.count = total;
+      this.outline.frustumCulled = false;
+      scene.add(this.outline);
+    }
     this.dummy = new THREE.Object3D();
     this.tweens = [];
     const col = new THREE.Color();
@@ -38,7 +47,7 @@ class Blocks {
     for (let j = 0; j < GRID; j++) for (let i = 0; i < GRID; i++) {
       const h = Math.min(map.h[j * GRID + i] || 0, MAX_H);
       const c = { ids: [], hp: [], y: [] };
-      const tint = theme.block[(i * 7 + j * 3) % theme.block.length];
+      const tint = toonColor(theme.block[(i * 7 + j * 3) % theme.block.length], 0.18, 0.06).getHex();
       for (let l = 0; l < h; l++) {
         c.ids.push(n); c.hp.push(BLOCK_HP); c.y.push(l * CELL + CELL / 2);
         this.place(n, cellCentre(i), l * CELL + CELL / 2, cellCentre(j), 1);
@@ -127,11 +136,13 @@ function windowTexture() {
     c.width = c.height = 64;
     const g = c.getContext && c.getContext('2d');
     if (!g) return null;
-    g.fillStyle = '#d8d8d8'; g.fillRect(0, 0, 64, 64);
-    g.fillStyle = '#bcbcbc'; g.fillRect(0, 0, 64, 4); g.fillRect(0, 60, 64, 4);
+    g.fillStyle = '#e4e4e4'; g.fillRect(0, 0, 64, 64);
+    g.fillStyle = '#c4c4c4'; g.fillRect(0, 0, 64, 5); g.fillRect(0, 59, 64, 5);
+    const rr = (x, y, w, h, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.fill(); };
     for (let y = 0; y < 2; y++) for (let x = 0; x < 3; x++) {
-      g.fillStyle = Math.random() < 0.3 ? '#ffe9a0' : '#3a4250';
-      g.fillRect(6 + x * 19, 12 + y * 24, 13, 15);
+      g.fillStyle = '#5a5a5a'; rr(5 + x * 19, 11 + y * 24, 15, 17, 4);
+      g.fillStyle = Math.random() < 0.35 ? '#fff0a8' : '#9fd8ff'; rr(6 + x * 19, 12 + y * 24, 13, 15, 3.5);
+      g.fillStyle = 'rgba(255,255,255,0.7)'; g.fillRect(8 + x * 19, 14 + y * 24, 3, 6);
     }
     winTex = new THREE.CanvasTexture(c);
     winTex.colorSpace = THREE.SRGBColorSpace;
@@ -143,7 +154,8 @@ function windowTexture() {
 class Particles {
   constructor(scene, max = 700) {
     this.max = max;
-    this.mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: 0xffffff }), max);
+    const pgeo = GFX.fancy ? new THREE.IcosahedronGeometry(0.62, 1) : new THREE.BoxGeometry(1, 1, 1);
+    this.mesh = new THREE.InstancedMesh(pgeo, new THREE.MeshBasicMaterial({ color: GFX.fancy ? glowColor(0xffffff, 1.15) : 0xffffff }), max);
     this.p = [];
     this.free = [];
     this.dummy = new THREE.Object3D();
@@ -238,52 +250,66 @@ export class Battle {
   // ----- World -----
   buildWorld() {
     const th = this.theme, sc = this.scene;
-    sc.background = new THREE.Color(th.sky);
+    sc.background = toonColor(th.sky, 0.2, 0.02);
     const ice = th.hazard === 'ice';
-    sc.fog = new THREE.Fog(th.fog, ice ? 45 : 70, ice ? 190 : 280);
-    sc.add(new THREE.HemisphereLight(0xffffff, th.ground, 1.15));
+    sc.fog = new THREE.Fog(toonColor(th.fog, 0.15, 0.04), ice ? 50 : 80, ice ? 210 : 320);
+    if (GFX.fancy) { this.sky = skyDome(th.sky, th.fog); sc.add(this.sky); }
+    sc.add(new THREE.HemisphereLight(0xffffff, th.ground, GFX.fancy ? 1.25 : 1.15));
     const sun = new THREE.DirectionalLight(0xffffff, 1.6);
     sun.position.set(60, 120, 40);
     sc.add(sun);
     this.flash = new THREE.PointLight(0xccddff, 0, 120);
     sc.add(this.flash);
 
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(HALF * 2 + 400, HALF * 2 + 400), new THREE.MeshLambertMaterial({ color: th.ground }));
+    const gsize = HALF * 2 + 400;
+    const gtex = GFX.fancy ? groundTexture(th.ground) : null;
+    if (gtex) gtex.repeat.set(gsize / (CELL * 2), gsize / (CELL * 2));
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(gsize, gsize), gtex ? solid(0xffffff, { map: gtex }) : new THREE.MeshLambertMaterial({ color: th.ground }));
     ground.rotation.x = -Math.PI / 2;
     sc.add(ground);
-    // Street grid lines so the ground does not look empty.
-    const grid = new THREE.GridHelper(HALF * 2, GRID / 2, 0x000000, 0x000000);
-    grid.material.transparent = true; grid.material.opacity = 0.12;
-    grid.position.y = 0.03;
-    sc.add(grid);
+    if (!gtex) {
+      // Street grid lines so the ground does not look empty.
+      const grid = new THREE.GridHelper(HALF * 2, GRID / 2, 0x000000, 0x000000);
+      grid.material.transparent = true; grid.material.opacity = 0.12;
+      grid.position.y = 0.03;
+      sc.add(grid);
+    }
     // Glowing border.
-    const edgeMat = new THREE.MeshBasicMaterial({ color: 0xff7a1a });
+    const edgeMat = glowMat(0xff7a1a, 1.5);
     for (const [x, z, w, d] of [[0, -HALF, HALF * 2, 0.6], [0, HALF, HALF * 2, 0.6], [-HALF, 0, 0.6, HALF * 2], [HALF, 0, 0.6, HALF * 2]]) {
       const e = new THREE.Mesh(new THREE.BoxGeometry(w, 0.6, d), edgeMat);
       e.position.set(x, 0.3, z);
       sc.add(e);
     }
     // Distant mountains.
-    const mtnMat = new THREE.MeshLambertMaterial({ color: new THREE.Color(th.ground).multiplyScalar(0.7) });
+    const mtnMat = GFX.fancy ? solid(new THREE.Color(th.ground).multiplyScalar(0.75).getHex()) : new THREE.MeshLambertMaterial({ color: new THREE.Color(th.ground).multiplyScalar(0.7) });
+    const hillGeo = new THREE.SphereGeometry(1, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2);
     for (let k = 0; k < 26; k++) {
       const a = k / 26 * Math.PI * 2 + rand(-0.1, 0.1), r = rand(140, 220);
       const h = rand(30, 90);
-      const m = new THREE.Mesh(new THREE.ConeGeometry(rand(25, 50), h, 6), mtnMat);
-      m.position.set(Math.cos(a) * r, h / 2 - 2, Math.sin(a) * r);
+      let m;
+      if (GFX.fancy) { m = new THREE.Mesh(hillGeo, mtnMat); const w = rand(28, 55); m.scale.set(w, h, w * rand(0.8, 1.2)); m.position.set(Math.cos(a) * r, -2, Math.sin(a) * r); }
+      else { m = new THREE.Mesh(new THREE.ConeGeometry(rand(25, 50), h, 6), mtnMat); m.position.set(Math.cos(a) * r, h / 2 - 2, Math.sin(a) * r); }
       sc.add(m);
     }
     // A big moon or planet in the sky.
     const moon = new THREE.Mesh(new THREE.SphereGeometry(30, 24, 16), new THREE.MeshBasicMaterial({ color: new THREE.Color(th.planet || '#ffffff'), fog: false }));
     moon.position.set(-180, 160, -320);
     sc.add(moon);
+    if (GFX.fancy) {
+      // Cartoon planet ring.
+      const pr = new THREE.Mesh(new THREE.TorusGeometry(48, 3, 6, 48), new THREE.MeshBasicMaterial({ color: new THREE.Color(th.planet || '#ffffff').offsetHSL(0.05, 0, 0.1), fog: false }));
+      pr.position.copy(moon.position); pr.rotation.set(1.2, 0.3, 0.2);
+      sc.add(pr);
+    }
 
     this.particles = new Particles(sc);
     this.blocks = new Blocks(sc, this.mission.map, th, (x, y, z) => this.onBlockDown(x, y, z));
 
     // Hazard ground tiles.
     const g = this.mission.map.g;
-    this.lavaMat = new THREE.MeshBasicMaterial({ color: 0xff5a10 });
-    const iceMat = new THREE.MeshLambertMaterial({ color: 0xbfe8ff, emissive: 0x335566 });
+    this.lavaMat = glowMat(0xff5a10, 1.5);
+    const iceMat = GFX.fancy ? solid(0xbfe8ff) : new THREE.MeshLambertMaterial({ color: 0xbfe8ff, emissive: 0x335566 });
     const tileGeo = new THREE.PlaneGeometry(CELL, CELL);
     tileGeo.rotateX(-Math.PI / 2);
     for (const [type, mat] of [[1, this.lavaMat], [2, iceMat]]) {
@@ -546,6 +572,8 @@ export class Battle {
       const op = m.cloak > 0 ? 0.22 : 1;
       if (mat.opacity !== op) { mat.transparent = op < 1; mat.opacity = op; }
     }
+    const showOutline = m.cloak <= 0;
+    if (mdl.outlines && mdl.outlinesOn !== showOutline) { mdl.outlinesOn = showOutline; for (const o of mdl.outlines) o.visible = showOutline; }
     // Health bar.
     if (m.isPlayer) { m.bar.visible = m.barBg.visible = false; }
     else {
@@ -741,7 +769,7 @@ export class Battle {
 
   addShot(s) {
     let mat = this.shotMats.get(s.color);
-    if (!mat) { mat = new THREE.MeshBasicMaterial({ color: s.color }); this.shotMats.set(s.color, mat); }
+    if (!mat) { mat = glowMat(s.color, 1.9); this.shotMats.set(s.color, mat); }
     const mesh = new THREE.Mesh(s.kind === 'rocket' || s.kind === 'lob' ? (s.kind === 'lob' ? this.shotGeo : this.rocketGeo) : this.shotGeo, mat);
     mesh.scale.setScalar(s.size * (s.kind === 'lob' ? 1.8 : 1));
     if (s.kind === 'bolt') mesh.scale.z *= 2.5;
@@ -1005,7 +1033,7 @@ export class Battle {
 
   runStrike(w) {
     if (w.kind === 'laser') {
-      const mat = new THREE.MeshBasicMaterial({ color: 0xff4040, transparent: true, opacity: 0.8 });
+      const mat = glowMat(0xff4040, 2.2, { transparent: true, opacity: 0.8 });
       const beam = new THREE.Mesh(this.beamGeo, mat);
       beam.position.set(w.x, 0, w.z);
       beam.scale.set(4, 300, 4);
@@ -1041,7 +1069,7 @@ export class Battle {
 
   // ----- Hazards -----
   updateHazards(dt) {
-    if (this.lavaMat) this.lavaMat.color.setHSL(0.05 + Math.sin(this.time * 2) * 0.015, 1, 0.5 + Math.sin(this.time * 3) * 0.06);
+    if (this.lavaMat) { this.lavaMat.color.setHSL(0.05 + Math.sin(this.time * 2) * 0.015, 1, 0.5 + Math.sin(this.time * 3) * 0.06); if (GFX.fancy) this.lavaMat.color.multiplyScalar(1.5); }
     if (this.snow) {
       const pos = this.snow.geometry.attributes.position;
       for (let k = 0; k < pos.count; k++) {
@@ -1083,7 +1111,7 @@ export class Battle {
 
   addPatch(x, z, r, life, dps, team) {
     if (team === 1) dps *= this.enemyDmg;
-    const mat = new THREE.MeshBasicMaterial({ color: 0xff6a1a, transparent: true, opacity: 0.7, depthWrite: false });
+    const mat = glowMat(0xff6a1a, 1.4, { transparent: true, opacity: 0.7, depthWrite: false });
     const mesh = new THREE.Mesh(this.discGeo, mat);
     mesh.position.set(x, 0.12, z);
     mesh.scale.setScalar(r);
@@ -1171,7 +1199,7 @@ export class Battle {
 
   // ----- Effects -----
   beamFx(a, b, color, width, life) {
-    const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9 });
+    const mat = glowMat(color, 1.9, { transparent: true, opacity: 0.9 });
     const mesh = new THREE.Mesh(this.beamGeo, mat);
     const dir = V().subVectors(b, a);
     const len = dir.length();
@@ -1194,7 +1222,7 @@ export class Battle {
   }
 
   flashFx(x, y, z, r, color) {
-    const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85, depthWrite: false });
+    const mat = glowMat(color, 1.6, { transparent: true, opacity: 0.85, depthWrite: false });
     const mesh = new THREE.Mesh(this.sphereGeo, mat);
     mesh.position.set(x, y, z);
     this.scene.add(mesh);
@@ -1202,7 +1230,7 @@ export class Battle {
   }
 
   ringFx(x, z, r, life, color, pulse) {
-    const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide });
+    const mat = glowMat(color, 1.5, { transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide });
     const mesh = new THREE.Mesh(this.ringGeo, mat);
     mesh.position.set(x, 0.2, z);
     mesh.scale.setScalar(pulse ? r : 1);
@@ -1249,6 +1277,7 @@ export class Battle {
     this.camera.position.copy(this.camPos);
     if (this.shakeAmt) this.camera.position.add(new THREE.Vector3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).multiplyScalar(this.shakeAmt * 0.6));
     this.camera.lookAt(tmp1.copy(this.camPos).add(dir));
+    if (this.sky) this.sky.position.copy(this.camera.position);
     this.camDist = dist;
   }
 

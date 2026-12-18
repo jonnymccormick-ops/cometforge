@@ -26,10 +26,14 @@ Lead a clan, pick a squad of five mechs, and battle rival clans across the galax
 - **iPad / touch:** drag on the left to move, drag on the right to look. Your mech fires by itself when the crosshair is on an enemy; hold the fire button to shoot at buildings. Tap a squad button to swap mechs.
 - **Computer:** WASD to move, mouse to look, click or Space to fire, E for your clan skill, F for a Mothership strike, R to swap mechs, Esc to pause.
 
+## Graphics
+
+Cometforge uses a cartoon look: rounded mechs with big eyes, bold outlines, toon colours and glowing lasers. If an older iPad stutters, open Settings on the home screen and pick **Fast**. The game also turns the glow down by itself if a battle runs slowly.
+
 ## Saving
 
 Progress saves in the browser on each device, the same as Fernhaven. Clearing the browser's website data wipes it.
 
 ## Files
 
-`index.html` (page, styles and screens), `ui.js` (menus, controls, main loop), `battle.js` (the battle), `models.js` (mech models), `data.js` (all the game numbers). It uses three.js from a CDN, so it needs the internet the first time it loads.
+`index.html` (page, styles and screens), `ui.js` (menus, controls, main loop), `battle.js` (the battle), `models.js` (mech models), `gfx.js` (the cartoon look), `data.js` (all the game numbers). It uses three.js from a CDN, so it needs the internet the first time it loads.

@@ -2,19 +2,23 @@
 // Every mech is made from boxes and cylinders, so it stays fast on an iPad.
 import * as THREE from 'three';
 import { CHASSIS, DEFAULT_PARTS, partTier } from './data.js';
+import { GFX, solid, glow as glowMat, boxGeo, addOutlines, blobShadow } from './gfx.js';
 
 const geoCache = new Map();
-function box(w, h, d) {
-  const k = `b${w},${h},${d}`;
-  if (!geoCache.has(k)) geoCache.set(k, new THREE.BoxGeometry(w, h, d));
+function box(w, h, d) { return boxGeo(w, h, d); }
+function sphere(r) {
+  const k = `s${r}`;
+  if (!geoCache.has(k)) geoCache.set(k, new THREE.SphereGeometry(r, 16, 12));
   return geoCache.get(k);
 }
 function cyl(rt, rb, h, seg = 10) {
+  if (GFX.fancy) seg = Math.max(seg, 16);
   const k = `c${rt},${rb},${h},${seg}`;
   if (!geoCache.has(k)) geoCache.set(k, new THREE.CylinderGeometry(rt, rb, h, seg));
   return geoCache.get(k);
 }
 function cone(r, h, seg = 8) {
+  if (GFX.fancy) seg = Math.max(seg, 12);
   const k = `o${r},${h},${seg}`;
   if (!geoCache.has(k)) geoCache.set(k, new THREE.ConeGeometry(r, h, seg));
   return geoCache.get(k);
@@ -64,12 +68,13 @@ export function buildMech(chassisKey, opts = {}) {
   const darkCol = enemy || boss ? 0x22252b : 0x4a515c;
   const visorCol = enemy || boss ? 0xff3b30 : hex(paint?.visor, 0x5fe1ff);
 
-  const body = new THREE.MeshLambertMaterial({ color: bodyCol });
-  const trim = new THREE.MeshLambertMaterial({ color: trimCol });
-  const dark = new THREE.MeshLambertMaterial({ color: darkCol });
-  const glow = new THREE.MeshBasicMaterial({ color: visorCol });
-  const flame = new THREE.MeshBasicMaterial({ color: 0x7fdcff, transparent: true, opacity: 0.85 });
-  const mats = [body, trim, dark];
+  const body = solid(bodyCol);
+  const trim = solid(trimCol);
+  const dark = solid(darkCol);
+  const eyeWhite = solid(0xffffff);
+  const glow = glowMat(visorCol);
+  const flame = glowMat(0x7fdcff, 1.6, { transparent: true, opacity: 0.85 });
+  const mats = [body, trim, dark, eyeWhite];
 
   const root = new THREE.Group();
   const legs = new THREE.Group();
@@ -129,7 +134,15 @@ export function buildMech(chassisKey, opts = {}) {
   part(box(tw * 0.8, 0.35, 2.0), trim, 0, 1.0 + th / 2 + 0.05, 0, torso);
   part(box(tw * 0.9, 0.4, 0.3), dark, 0, 0.5, -1.0, torso);
   // Cockpit window, then the head part on top.
-  part(box(1.3, 0.55, 0.3), glow, 0, 1.35, -1.0, torso);
+  // Big cartoon eyes on the front. Enemies get angry eyebrows.
+  for (const side of [-1, 1]) {
+    const eye = part(sphere(0.34), eyeWhite, side * 0.4, 1.42, -0.98, torso);
+    eye.scale.set(1, 1.15, 0.55);
+    const pupil = part(sphere(0.17), glow, side * 0.36, 1.38, -1.13, torso);
+    pupil.scale.set(1, 1.15, 0.5);
+    pupil.userData.noOutline = true;
+    if (enemy || boss) { const brow = part(box(0.6, 0.15, 0.16), dark, side * 0.42, 1.9, -1.0, torso); brow.rotation.z = side * 0.38; }
+  }
   const headY = 1.0 + th / 2 + 0.25;
   const head = parts.head;
   if (head === 'horns') {
@@ -217,6 +230,10 @@ export function buildMech(chassisKey, opts = {}) {
   // Order muzzles right, left, shoulders so twin guns alternate.
   muzzles.sort((a, b) => a.parent.position.y - b.parent.position.y || b.parent.position.x - a.parent.position.x);
 
+  // Bold cartoon outlines, then a soft shadow on the ground.
+  const outlines = addOutlines(root, 0.055);
+  root.add(blobShadow(2.6 * wide));
+
   // Team marker ring on the ground.
   const ringMat = new THREE.MeshBasicMaterial({ color: enemy || boss ? 0xff3b30 : 0x5fe1ff, transparent: true, opacity: 0.55 });
   const ring = new THREE.Mesh(new THREE.RingGeometry(1.7, 2.1, 24), ringMat);
@@ -226,22 +243,23 @@ export function buildMech(chassisKey, opts = {}) {
 
   root.scale.setScalar(boss ? 5.5 : ch.scale);
   return {
-    root, legs, torso, legParts, jets, muzzles, mats, ring, glow,
+    root, legs, torso, legParts, jets, muzzles, mats, ring, glow, outlines,
     height: 5.6, radius: 1.9 * wide,
   };
 }
 
 export function buildDrone() {
   const g = new THREE.Group();
-  const shell = new THREE.MeshLambertMaterial({ color: 0xe8edf3 });
-  const glow = new THREE.MeshBasicMaterial({ color: 0x5fe1ff });
+  const shell = solid(0xe8edf3);
+  const glow = glowMat(0x5fe1ff);
   g.add(new THREE.Mesh(new THREE.SphereGeometry(0.6, 12, 8), shell));
   const eye = new THREE.Mesh(new THREE.SphereGeometry(0.25, 8, 6), glow);
   eye.position.set(0, 0.05, -0.5);
   g.add(eye);
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.08, 6, 20), new THREE.MeshLambertMaterial({ color: 0xff7a1a }));
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.08, 6, 20), solid(0xff7a1a));
   ring.rotation.x = Math.PI / 2;
   g.add(ring);
+  addOutlines(g, 0.04);
   return g;
 }
 
@@ -251,8 +269,8 @@ export function buildPickup(type) {
   if (!pickupGeo.cash) {
     pickupGeo.cash = new THREE.OctahedronGeometry(0.7);
     pickupGeo.salvage = new THREE.TorusGeometry(0.6, 0.25, 6, 8);
-    pickupMat.cash = new THREE.MeshBasicMaterial({ color: 0xffd23f });
-    pickupMat.salvage = new THREE.MeshBasicMaterial({ color: 0x3fe0c0 });
+    pickupMat.cash = glowMat(0xffd23f, 1.4);
+    pickupMat.salvage = glowMat(0x3fe0c0, 1.4);
   }
   return new THREE.Mesh(pickupGeo[type], pickupMat[type]);
 }

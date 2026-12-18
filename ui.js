@@ -4,6 +4,11 @@ import * as THREE from 'three';
 import * as D from './data.js';
 import { Battle } from './battle.js';
 import { buildMech } from './models.js';
+import { GFX, setGfx, solid, glow as glowMat, skyDome, addOutlines } from './gfx.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -121,21 +126,26 @@ function pay(c, s = 0) { if (!canPay(c, s)) return false; save.credits -= c; sav
 // ---------------- 3D preview for menus ----------------
 function setupPreview() {
   const sc = new THREE.Scene();
-  sc.background = new THREE.Color(0x0b1020);
-  sc.fog = new THREE.Fog(0x0b1020, 40, 120);
-  sc.add(new THREE.HemisphereLight(0xdde8ff, 0x202840, 1.3));
+  const fancy = GFX.fancy;
+  sc.background = new THREE.Color(fancy ? 0x1a2350 : 0x0b1020);
+  sc.fog = new THREE.Fog(fancy ? 0x2a2f66 : 0x0b1020, 40, 160);
+  if (fancy) sc.add(skyDome(0x0c1238, 0x3a3478, 300));
+  sc.add(new THREE.HemisphereLight(0xdde8ff, 0x202840, fancy ? 1.4 : 1.3));
   const key = new THREE.DirectionalLight(0xffffff, 1.6); key.position.set(10, 20, 14); sc.add(key);
   const rim = new THREE.DirectionalLight(0xff9a50, 1.2); rim.position.set(-14, 8, -10); sc.add(rim);
-  const pad = new THREE.Mesh(new THREE.CylinderGeometry(7, 7.6, 0.8, 40), new THREE.MeshLambertMaterial({ color: 0x1a2440 }));
+  const pad = new THREE.Mesh(new THREE.CylinderGeometry(7, 7.6, 0.8, fancy ? 48 : 40), solid(fancy ? 0x3a4a80 : 0x1a2440));
   pad.position.y = -0.4; sc.add(pad);
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(7.1, 0.12, 6, 60), new THREE.MeshBasicMaterial({ color: 0xff7a1a }));
+  if (fancy) addOutlines(pad, 0.08);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(7.1, fancy ? 0.16 : 0.12, 8, 60), glowMat(0xff7a1a, 1.6));
   ring.rotation.x = Math.PI / 2; ring.position.y = 0.02; sc.add(ring);
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshLambertMaterial({ color: 0x101830 }));
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), solid(fancy ? 0x26305e : 0x101830));
   floor.rotation.x = -Math.PI / 2; floor.position.y = -0.8; sc.add(floor);
-  const n = 500, pos = new Float32Array(n * 3);
-  for (let k = 0; k < n; k++) { const a = Math.random() * Math.PI * 2, r = 80 + Math.random() * 60; pos[k * 3] = Math.cos(a) * r; pos[k * 3 + 1] = Math.random() * 80 + 5; pos[k * 3 + 2] = Math.sin(a) * r; }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  sc.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 0.7, fog: false })));
+  if (!fancy) {
+    const n = 500, pos = new Float32Array(n * 3);
+    for (let k = 0; k < n; k++) { const a = Math.random() * Math.PI * 2, r = 80 + Math.random() * 60; pos[k * 3] = Math.cos(a) * r; pos[k * 3 + 1] = Math.random() * 80 + 5; pos[k * 3 + 2] = Math.sin(a) * r; }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    sc.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 0.7, fog: false })));
+  }
   preview.scene = sc;
   preview.pad = pad;
   preview.camera = new THREE.PerspectiveCamera(40, 1, 0.5, 400);
@@ -232,10 +242,19 @@ function settings() {
   dialog(`<h2>Settings</h2>
     <p><label>Pilot name<br><input id="sName" maxlength="16" value="${esc(save.pilot)}"></label></p>
     <p><label><input type="checkbox" id="sSound" ${save.sound ? 'checked' : ''} style="min-height:auto;width:22px;height:22px;vertical-align:middle"> Sound effects</label></p>
+    <p>Graphics<br><span class="btns" style="justify-content:flex-start;margin:6px 0 0"><button id="gFancy" class="${save.gfx !== 'fast' ? 'go' : 'ghost'}">Cartoon</button><button id="gFast" class="${save.gfx === 'fast' ? 'go' : 'ghost'}">Fast</button></span></p>
+    <p class="note">Cartoon has rounded mechs, outlines and glowing lasers. Fast is simpler and smoother on older iPads.</p>
     <p class="note">Your progress saves in this browser on this device.</p>
     <div class="btns"><button class="go" id="sOk">Done</button><button class="ghost" id="sClan">Change clan</button><button class="ghost" id="sReset">Start over</button></div>`, () => {
     $('sOk').onclick = () => { save.pilot = ($('sName').value.trim() || 'Pilot').slice(0, 16); save.sound = $('sSound').checked; persist(); closeDialog(); show(screen); };
     $('sClan').onclick = () => clanPicker(false);
+    const pickGfx = (mode) => {
+      save.pilot = ($('sName').value.trim() || 'Pilot').slice(0, 16); save.sound = $('sSound').checked;
+      if ((save.gfx || 'fancy') !== mode) { save.gfx = mode; applyGfx(); }
+      persist(); sfx('ui'); settings();
+    };
+    $('gFancy').onclick = () => pickGfx('fancy');
+    $('gFast').onclick = () => pickGfx('fast');
     $('sReset').onclick = () => dialog(`<h2>Start over?</h2><p>This wipes all your mechs, cash, medals and maps on this device. It can't be undone.</p>
       <div class="btns"><button id="rNo" class="go">Keep my game</button><button id="rYes">Wipe and start over</button></div>`, () => {
       $('rNo').onclick = closeDialog;
@@ -728,6 +747,7 @@ function launch(mission, from) {
   if (battle) battle.dispose();
   battle = new Battle(mission, save, { sfx, toast });
   battle.assistAngle = input.touch ? 0.2 : 0.12;
+  speed.t = speed.n = speed.sum = 0;
   paused = false; resultShown = false;
   for (const s of SCREENS) $(s).classList.remove('on');
   $('hud').classList.add('on');
@@ -979,18 +999,20 @@ function step(dt) {
     keyboardMove();
     if (!paused) battle.update(dt, input);
     updateHud(dt);
-    renderer.render(battle.scene, battle.camera);
+    draw(battle.scene, battle.camera);
+    watchSpeed(dt);
     if (battle.state !== 'play' && battle.endTimer > 2.2 && !resultShown) showResults();
   } else if (preview.mode && preview.scene) {
     if (preview.mech) preview.mech.root.rotation.y += dt * 0.5;
     framePreview();
-    renderer.render(preview.scene, preview.camera);
+    draw(preview.scene, preview.camera);
   }
 }
 
 function resize() {
   const w = window.innerWidth, h = window.innerHeight;
   renderer.setSize(w, h, false);
+  if (composer) composer.setSize(w, h);
   if (battle) { battle.camera.aspect = w / h; battle.camera.updateProjectionMatrix(); }
   if (screen === 'maker' && $('maker').classList.contains('on')) setupMakerCanvas();
 }
@@ -999,18 +1021,80 @@ function resize() {
 function makeRenderer() {
   const canvas = $('view');
   if (window.__CF_TEST_RENDERER) return window.__CF_TEST_RENDERER(canvas);
-  const r = new THREE.WebGLRenderer({ canvas, antialias: (window.devicePixelRatio || 1) < 2, powerPreference: 'high-performance' });
-  r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+  const r = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  r.toneMapping = THREE.NoToneMapping;
   return r;
+}
+
+// ----- Graphics: cartoon glow, and stepping down if the device struggles -----
+let composer = null, renderPass = null, slowMode = 0;
+const speed = { t: 0, n: 0, sum: 0 };
+function pixelRatio() {
+  const dpr = window.devicePixelRatio || 1;
+  if (!GFX.fancy || slowMode >= 2) return Math.min(dpr, 1);
+  return Math.min(dpr, 1.5);
+}
+function makeComposer() {
+  if (composer) { composer.dispose?.(); composer = null; }
+  if (!GFX.bloom || !renderer.isWebGLRenderer) return;
+  try {
+    const w = window.innerWidth, h = window.innerHeight;
+    const target = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: 4 });
+    composer = new EffectComposer(renderer, target);
+    renderPass = new RenderPass(new THREE.Scene(), new THREE.PerspectiveCamera());
+    composer.addPass(renderPass);
+    composer.addPass(new UnrealBloomPass(new THREE.Vector2(w, h), 0.6, 0.45, 0.95));
+    composer.addPass(new OutputPass());
+    composer.setPixelRatio(pixelRatio());
+    composer.setSize(w, h);
+  } catch (e) { composer = null; GFX.bloom = false; }
+}
+function draw(scene, cam) {
+  if (composer) {
+    renderPass.scene = scene; renderPass.camera = cam;
+    try { composer.render(); return; } catch (e) { composer = null; GFX.bloom = false; }
+  }
+  renderer.render(scene, cam);
+}
+function applyGfx() {
+  setGfx(save.gfx !== 'fast');
+  slowMode = 0;
+  renderer.setPixelRatio?.(pixelRatio());
+  makeComposer();
+  if (preview.scene) { setupPreview(); previewMech(preview.data); }
+  if (renderer.setSize) resize();
+}
+// If a battle keeps running slowly, turn the glow off, then lower the detail.
+function watchSpeed(dt) {
+  if (!GFX.fancy || slowMode >= 2 || !battle || battle.time < 3 || paused) return;
+  speed.t += dt; speed.n++; speed.sum += dt;
+  if (speed.t < 3) return;
+  const avg = speed.sum / speed.n;
+  speed.t = speed.n = speed.sum = 0;
+  if (avg < 0.04) return;
+  slowMode++;
+  if (slowMode === 1 && composer) {
+    GFX.bloom = false; composer.dispose?.(); composer = null;
+  } else {
+    slowMode = 2; GFX.bloom = false; composer = null;
+    renderer.setPixelRatio?.(pixelRatio()); resize();
+  }
+  if (!speed.told) {
+    toast('Graphics turned down a little to keep the battle smooth. You can pick Fast in Settings.');
+    speed.told = true;
+  }
 }
 
 function start() {
   try { renderer = makeRenderer(); }
   catch (e) { $('loadMsg').textContent = 'This device could not start 3D graphics, so Cometforge cannot run here.'; return; }
-  setupPreview();
   save = D.loadSave();
   const first = !save;
   if (first) { save = D.newSave(); persist(); }
+  setGfx(save.gfx !== 'fast');
+  renderer.setPixelRatio?.(pixelRatio());
+  makeComposer();
+  setupPreview();
   setupControls();
   window.addEventListener('resize', resize);
   window.addEventListener('pointerdown', ensureAudio, { once: true });
