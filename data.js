@@ -1,0 +1,433 @@
+// Cometforge: game data, rules and save file.
+// Everything here is plain data and small helper functions, so the
+// battle code and the menus can share it.
+
+export const VERSION = 1;
+
+// ---------- Clans ----------
+export const CLANS = {
+  thornroot: { name: 'Thornroot', color: 0x3fae5a, css: '#3fae5a', skill: 'Vine Repair', cooldown: 20,
+    desc: 'Vines patch up your whole squad and refill their shields.' },
+  frostwake: { name: 'Frostwake', color: 0x6fd3ff, css: '#6fd3ff', skill: 'Deep Freeze', cooldown: 18,
+    desc: 'Freezes every enemy close to you for a few seconds.' },
+  voltkin: { name: 'Voltkin', color: 0xffd23f, css: '#ffd23f', skill: 'Chain Lightning', cooldown: 14,
+    desc: 'Lightning jumps from enemy to enemy, up to five of them.' },
+  emberfang: { name: 'Emberfang', color: 0xff6a2b, css: '#ff6a2b', skill: 'Fire Trail', cooldown: 16,
+    desc: 'Run faster and leave burning ground behind you.' },
+  shadevale: { name: 'Shadevale', color: 0xb48cff, css: '#b48cff', skill: 'Cloak', cooldown: 18,
+    desc: 'Turn almost invisible so enemies lose track of you.' },
+};
+
+// ---------- Worlds on the galaxy map ----------
+export const WORLDS = [
+  { id: 'ember', name: 'Ember Reach', clan: 'emberfang', hazard: 'lava',
+    blurb: 'A volcano world. Rivers of lava burn anything that walks in them.',
+    sky: 0x3a1a14, fog: 0x5a2a1c, ground: 0x4a3a33, block: [0x6b5a52, 0x7d6a5e, 0x5c4b45], planet: '#ff7a3a',
+    boss: { name: 'Magmaw', hp: 2600, color: 0xff5a1f } },
+  { id: 'frost', name: 'Frostwake Hollow', clan: 'frostwake', hazard: 'ice',
+    blurb: 'A frozen moon. Ice is slippery, and snowstorms make it hard to see.',
+    sky: 0x9fc4dc, fog: 0xcfe4f2, ground: 0xdfe9f0, block: [0x8aa2b4, 0x9db3c4, 0x7890a3], planet: '#9fdcff',
+    boss: { name: 'Rimeclaw', hp: 3400, color: 0x7fe0ff } },
+  { id: 'volt', name: 'Voltspire', clan: 'voltkin', hazard: 'storm',
+    blurb: 'A storm planet. Lightning strikes the ground, so watch for the warning rings.',
+    sky: 0x1c2233, fog: 0x2b3350, ground: 0x3d4256, block: [0x5a6078, 0x6a7090, 0x4e5468], planet: '#ffe066',
+    boss: { name: 'Thunderjaw', hp: 4300, color: 0xffd23f } },
+];
+
+// Theme list for the map maker (worlds plus a plain moon with no hazard).
+export const THEMES = {
+  ember: WORLDS[0], frost: WORLDS[1], volt: WORLDS[2],
+  moon: { id: 'moon', name: 'Grey Moon', hazard: 'none', sky: 0x202630, fog: 0x30384a, ground: 0x80848c,
+    block: [0x8d8f99, 0x9fa1ab, 0x777a85], planet: '#c8ccd6', clan: 'shadevale' },
+};
+
+// ---------- Mech frames (chassis) ----------
+// hp, speed and size are for a mech with no upgrades. Titans are 4x the
+// size and 4x the stats of a medium mech, and take 2 of the 5 squad slots.
+export const CHASSIS = {
+  sprocket:   { name: 'Sprocket',   cls: 'Light',  hp: 90,  speed: 12,  scale: 0.9,  slots: 1, cost: 0,    salvage: 0,  dmg: 1 },
+  swiftwing:  { name: 'Swiftwing',  cls: 'Light',  hp: 105, speed: 14,  scale: 0.95, slots: 1, cost: 450,  salvage: 0,  dmg: 1 },
+  bulwark:    { name: 'Bulwark',    cls: 'Medium', hp: 150, speed: 9.5, scale: 1.1,  slots: 1, cost: 0,    salvage: 0,  dmg: 1 },
+  ironhorn:   { name: 'Ironhorn',   cls: 'Medium', hp: 175, speed: 9.5, scale: 1.15, slots: 1, cost: 650,  salvage: 0,  dmg: 1.1 },
+  hammerhead: { name: 'Hammerhead', cls: 'Heavy',  hp: 240, speed: 7.5, scale: 1.35, slots: 1, cost: 0,    salvage: 0,  dmg: 1.2 },
+  bastion:    { name: 'Bastion',    cls: 'Heavy',  hp: 290, speed: 7,   scale: 1.45, slots: 1, cost: 1300, salvage: 2,  dmg: 1.3 },
+  skybreaker: { name: 'Skybreaker', cls: 'Titan',  hp: 600, speed: 6.5, scale: 4,    slots: 2, cost: 3000, salvage: 10, dmg: 4 },
+  dawnhammer: { name: 'Dawnhammer', cls: 'Titan',  hp: 720, speed: 6,   scale: 4.3,  slots: 2, cost: 5200, salvage: 20, dmg: 4.4 },
+};
+export const SHOP_MECHS = ['swiftwing', 'ironhorn', 'bastion', 'skybreaker', 'dawnhammer'];
+
+// ---------- Weapons ----------
+// kind: bolt (straight shot), rocket (slower, explodes), beam (instant),
+// flame (short cone), lob (arcs over walls).
+export const WEAPONS = {
+  blaster: { name: 'Pulse Blaster', kind: 'bolt',   dmg: 8,  rate: 0.2,  speed: 95, range: 75,  splash: 0, color: 0x6fe6ff, cost: 0,
+    desc: 'Fast little energy bolts.' },
+  rocket:  { name: 'Rocket Pod',    kind: 'rocket', dmg: 30, rate: 0.9,  speed: 48, range: 85,  splash: 4.5, color: 0xffa040, cost: 300,
+    desc: 'Rockets that explode and knock down walls.' },
+  flamer:  { name: 'Flamer',        kind: 'flame',  dmg: 5,  rate: 0.1,  speed: 0,  range: 16,  splash: 0, color: 0xff7a1a, cost: 300, burn: 1,
+    desc: 'Short range fire that keeps burning.' },
+  rail:    { name: 'Rail Lance',    kind: 'beam',   dmg: 42, rate: 1.4,  speed: 0,  range: 120, splash: 0, color: 0xe8f4ff, cost: 450,
+    desc: 'A long, instant beam. Great for far away targets.' },
+  frost:   { name: 'Frost Cannon',  kind: 'bolt',   dmg: 13, rate: 0.45, speed: 70, range: 70,  splash: 0, color: 0xa8ecff, cost: 350, freeze: 1,
+    desc: 'Icy shots that slow enemies down.' },
+  shock:   { name: 'Arc Caster',    kind: 'bolt',   dmg: 11, rate: 0.4,  speed: 80, range: 65,  splash: 0, color: 0xfff27a, cost: 400, chain: 2,
+    desc: 'Zaps jump to two more enemies.' },
+  mortar:  { name: 'Quake Mortar',  kind: 'lob',    dmg: 46, rate: 1.8,  speed: 0,  range: 90,  splash: 7, color: 0xd0a070, cost: 500,
+    desc: 'Lobs shells over buildings. Big boom.' },
+  // Fused weapons: only made in the Fusion Lab.
+  inferno:  { name: 'Inferno Rocket',   kind: 'rocket', dmg: 36, rate: 0.85, speed: 50, range: 85,  splash: 5.5, color: 0xff5020, fused: true, fire: 1,
+    desc: 'Rockets that leave fire on the ground.' },
+  blizzard: { name: 'Blizzard Blaster', kind: 'bolt',   dmg: 10, rate: 0.16, speed: 95, range: 75,  splash: 0, color: 0xc8f4ff, fused: true, freeze: 1,
+    desc: 'Fast bolts that freeze as they hit.' },
+  storm:    { name: 'Storm Lance',      kind: 'beam',   dmg: 48, rate: 1.3,  speed: 0,  range: 120, splash: 0, color: 0xfff27a, fused: true, chain: 3,
+    desc: 'A beam with lightning that jumps to three more enemies.' },
+  meteor:   { name: 'Meteor Launcher',  kind: 'lob',    dmg: 75, rate: 2.0,  speed: 0,  range: 95,  splash: 10, color: 0xff8a3a, fused: true, fire: 1,
+    desc: 'Drops a flaming meteor. Huge boom.' },
+  swarm:    { name: 'Swarm Pod',        kind: 'rocket', dmg: 14, rate: 1.1,  speed: 44, range: 85,  splash: 3, color: 0xffc060, fused: true, multi: 4, home: 1,
+    desc: 'Four mini rockets that chase their target.' },
+  steam:    { name: 'Steam Geyser',     kind: 'flame',  dmg: 6,  rate: 0.1,  speed: 0,  range: 18,  splash: 0, color: 0xf0f8ff, fused: true, burn: 1, freeze: 1,
+    desc: 'Hot steam that burns and slows.' },
+  thunder:  { name: 'Thunder Mortar',   kind: 'lob',    dmg: 52, rate: 1.7,  speed: 0,  range: 90,  splash: 7, color: 0xfff27a, fused: true, chain: 3,
+    desc: 'Shells that land with a lightning burst.' },
+};
+export const SHOP_WEAPONS = ['blaster', 'rocket', 'flamer', 'frost', 'shock', 'rail', 'mortar'];
+
+// Fusion recipes: two weapons go in, one new weapon comes out.
+export const RECIPES = [
+  { a: 'rocket',  b: 'flamer', out: 'inferno' },
+  { a: 'blaster', b: 'frost',  out: 'blizzard' },
+  { a: 'rail',    b: 'shock',  out: 'storm' },
+  { a: 'rocket',  b: 'mortar', out: 'meteor' },
+  { a: 'blaster', b: 'rocket', out: 'swarm' },
+  { a: 'flamer',  b: 'frost',  out: 'steam' },
+  { a: 'mortar',  b: 'shock',  out: 'thunder' },
+];
+export const FUSE_COST = { credits: 350, salvage: 3 };
+export function findRecipe(a, b) {
+  return RECIPES.find(r => (r.a === a && r.b === b) || (r.a === b && r.b === a)) || null;
+}
+
+// ---------- Upgrades and Workshop parts ----------
+export const MAX_STAT_UP = 5;     // shield, armour, weapon power (bought per mech)
+
+// Parts are bought once in the Workshop, then swapped freely between mechs.
+export const PARTS = {
+  legs: {
+    walker: { name: 'Walker', desc: 'Two legs that stomp along.', cost: 0, salvage: 0, speed: 1 },
+    runner: { name: 'Runner', desc: 'Springy legs that run 30% faster.', cost: 600, salvage: 0, speed: 1.3 },
+    hover:  { name: 'Hover',  desc: 'Jets instead of legs. Glides over lava and ice without slipping or burning.', cost: 1400, salvage: 3, speed: 1.45, hover: true },
+    flight: { name: 'Flight', desc: 'Wings and jets. Flies over buildings.', cost: 2500, salvage: 6, speed: 1.6, hover: true, fly: true },
+  },
+  arms: {
+    single:   { name: 'Single gun',     desc: 'One gun on the right arm.', cost: 0, salvage: 0, guns: 1, rate: 1, dmg: 1 },
+    twin:     { name: 'Twin guns',      desc: 'A gun on each arm. Fires 1.5x as fast.', cost: 500, salvage: 0, guns: 2, rate: 1.5, dmg: 1 },
+    cannons:  { name: 'Arm cannons',    desc: 'Guns built into both arms. Faster and stronger.', cost: 1200, salvage: 3, guns: 2, rate: 1.6, dmg: 1.3 },
+    shoulder: { name: 'Shoulder array', desc: 'Arm cannons plus shoulder guns. Every shot fires an extra round.', cost: 2200, salvage: 6, guns: 3, rate: 1.7, dmg: 1.35, extra: 1 },
+  },
+  head: {
+    visor:   { name: 'Visor Dome',  desc: 'A plain, tough cockpit.', cost: 0, salvage: 0 },
+    horns:   { name: 'Ram Horns',   desc: '10% more armour.', cost: 450, salvage: 0, armour: 0.1 },
+    hawk:    { name: 'Hawk Eye',    desc: 'Locks on to targets more easily and shoots 15% further.', cost: 550, salvage: 0, range: 0.15, lock: 1 },
+    crest:   { name: 'Comet Crest', desc: '15% stronger shields.', cost: 650, salvage: 1, shield: 0.15 },
+    antenna: { name: 'Radar Array', desc: 'Charges Mothership strikes 25% faster.', cost: 800, salvage: 2, charge: 0.25 },
+  },
+  back: {
+    none:    { name: 'Nothing',          desc: 'No backpack.', cost: 0, salvage: 0 },
+    plates:  { name: 'Armour Plates',    desc: '20% more armour but 5% slower.', cost: 500, salvage: 0, armour: 0.2, speed: -0.05 },
+    booster: { name: 'Shield Booster',   desc: 'Shields come back twice as fast.', cost: 700, salvage: 1, regen: 2 },
+    repair:  { name: 'Repair Pack',      desc: 'Slowly fixes damage during battle.', cost: 900, salvage: 2, repair: 0.015 },
+    rockets: { name: 'Rocket Backpack',  desc: 'Fires two homing rockets at your target every few seconds.', cost: 1100, salvage: 3, rockets: 1 },
+  },
+};
+export const PART_SLOTS = [
+  { key: 'legs', name: 'Legs' }, { key: 'arms', name: 'Arms' }, { key: 'head', name: 'Head' }, { key: 'back', name: 'Backpack' },
+];
+export const DEFAULT_PARTS = { legs: 'walker', arms: 'single', head: 'visor', back: 'none' };
+const ORDER = { legs: ['walker', 'runner', 'hover', 'flight'], arms: ['single', 'twin', 'cannons', 'shoulder'] };
+export function partTier(slot, key) { return ORDER[slot] ? Math.max(0, ORDER[slot].indexOf(key)) : 0; }
+
+// Free paint jobs. Ben can also pick any colours he likes.
+export const PAINTS = [
+  { name: 'Factory Fresh',   body: '#d9dee6', trim: '#ff7a1a', visor: '#5fe1ff' },
+  { name: 'Comet Blaze',     body: '#f4f1ea', trim: '#ff4d1a', visor: '#ffd23f' },
+  { name: 'Night Ninja',     body: '#25232b', trim: '#9b6bff', visor: '#ff3bd4' },
+  { name: 'Arctic Ghost',    body: '#f2f8fc', trim: '#7fd0ff', visor: '#1e7bff' },
+  { name: 'Jungle Camo',     body: '#5f6b3a', trim: '#8a5a2b', visor: '#c8ff5a' },
+  { name: 'Lava Stripe',     body: '#34302e', trim: '#ff5a10', visor: '#ffb020' },
+  { name: 'Gold Champion',   body: '#e8b830', trim: '#2a2622', visor: '#ffffff' },
+  { name: 'Ocean Shark',     body: '#4d7aa6', trim: '#c9d4de', visor: '#7fffe0' },
+  { name: 'Candy Rocket',    body: '#ff8cc6', trim: '#2fd6c8', visor: '#ffffff' },
+  { name: 'Thunder Bee',     body: '#ffd21f', trim: '#1d1d1d', visor: '#ff5a1f' },
+  { name: 'Desert Fox',      body: '#d9b98a', trim: '#a8502a', visor: '#46e0ff' },
+  { name: 'Robo Red',        body: '#d8322a', trim: '#f2f2f2', visor: '#ffe14a' },
+];
+
+function clsMult(ch) { return ch.cls === 'Titan' ? 3 : ch.cls === 'Heavy' ? 1.5 : 1; }
+export function statUpCost(mech, stat) {
+  const ch = CHASSIS[mech.chassis];
+  const lvl = mech.up[stat];
+  return Math.round(120 * (lvl + 1) * clsMult(ch));
+}
+
+// Final numbers for one mech in battle.
+export function mechStats(mech) {
+  const ch = CHASSIS[mech.chassis];
+  const up = mech.up || { shield: 0, armour: 0, weapon: 0 };
+  const pa = Object.assign({}, DEFAULT_PARTS, mech.parts || {});
+  const legs = PARTS.legs[pa.legs] || PARTS.legs.walker;
+  const arms = PARTS.arms[pa.arms] || PARTS.arms.single;
+  const head = PARTS.head[pa.head] || PARTS.head.visor;
+  const back = PARTS.back[pa.back] || PARTS.back.none;
+  const hp = Math.round(ch.hp * (1 + 0.18 * up.armour) * (1 + (head.armour || 0) + (back.armour || 0)));
+  return {
+    hp,
+    shield: Math.round(ch.hp * 0.35 * (1 + 0.25 * up.shield) * (1 + (head.shield || 0))),
+    speed: ch.speed * legs.speed * (1 + (back.speed || 0)),
+    scale: ch.scale,
+    dmgMult: (ch.dmg || 1) * (1 + 0.16 * up.weapon) * arms.dmg,
+    rateMult: arms.rate,
+    guns: arms.guns,
+    extra: arms.extra || 0,
+    hover: !!legs.hover,
+    fly: !!legs.fly,
+    titan: ch.cls === 'Titan',
+    range: 1 + (head.range || 0),
+    lock: head.lock || 0,
+    charge: 1 + (head.charge || 0),
+    regen: back.regen || 1,
+    repair: back.repair || 0,
+    rockets: back.rockets || 0,
+  };
+}
+
+// ---------- Mothership strikes ----------
+export const STRIKES = {
+  laser: { name: 'Satellite Laser', desc: 'A giant laser from your Mothership burns a circle on the ground.', cost: 0, salvage: 0 },
+  rain:  { name: 'Rocket Rain',     desc: 'Twenty rockets rain down around the target.', cost: 900, salvage: 5 },
+};
+
+// ---------- Companion drone ----------
+export const DRONE = {
+  magnet: { name: 'Magnet', desc: 'Grabs cash and salvage from further away.', max: 3, costs: [250, 550, 900] },
+  zapper: { name: 'Zapper', desc: 'Your drone shoots little zaps at enemies.', max: 3, costs: [400, 800, 1300] },
+};
+
+// ---------- Medals ----------
+export const MEDALS = [
+  { id: 'first_win', name: 'First Victory',    desc: 'Win a battle.' },
+  { id: 'wrecker',   name: 'Wrecking Crew',    desc: 'Knock down 100 building blocks.' },
+  { id: 'smasher',   name: 'City Smasher',     desc: 'Knock down 1,000 building blocks.' },
+  { id: 'boss1',     name: 'Titan Toppler',    desc: 'Beat a Boss Titan.' },
+  { id: 'champion',  name: 'Galaxy Champion',  desc: 'Beat all three Boss Titans.' },
+  { id: 'inventor',  name: 'Mad Inventor',     desc: 'Fuse a new weapon.' },
+  { id: 'skyhammer', name: 'Sky Hammer',       desc: 'Call down a Mothership strike.' },
+  { id: 'scrapper',  name: 'Scrap Collector',  desc: 'Collect 25 salvage.' },
+  { id: 'flawless',  name: 'Not a Scratch',    desc: 'Win without losing a single mech.' },
+  { id: 'builder',   name: 'Map Maker',        desc: 'Play a map you made.' },
+  { id: 'bigboots',  name: 'Big Boots',        desc: 'Buy a Titan.' },
+  { id: 'flyer',     name: 'Sky Pilot',        desc: 'Fit Flight legs to a mech.' },
+  { id: 'designer',  name: 'Mech Designer',    desc: 'Paint and name your own mech in the Workshop.' },
+  { id: 'promoted',  name: 'Moving Up',        desc: 'Get promoted to a higher league.' },
+  { id: 'comet',     name: 'Comet League',     desc: 'Reach the Comet League, the top league of all.' },
+  { id: 'ace',       name: 'Ace Pilot',        desc: 'Reach pilot level 5.' },
+];
+
+export function xpForLevel(level) { return 150 * level; }
+
+// ---------- Save file ----------
+const SAVE_KEY = 'cometforge-save-v1';
+let uidCounter = 1;
+export function newMech(chassis, weapon = 'blaster') {
+  return { uid: 'm' + Date.now().toString(36) + (uidCounter++), chassis, weapon, name: CHASSIS[chassis].name,
+    up: { shield: 0, armour: 0, weapon: 0 }, parts: Object.assign({}, DEFAULT_PARTS), paint: Object.assign({}, PAINTS[0]) };
+}
+
+export function newSave() {
+  const mechs = [newMech('sprocket'), newMech('sprocket'), newMech('bulwark'), newMech('bulwark', 'rocket'), newMech('hammerhead')];
+  return {
+    v: VERSION, pilot: 'Pilot', clan: null, credits: 400, salvage: 0, xp: 0, level: 1,
+    mechs, squad: mechs.map(m => m.uid),
+    armoury: { blaster: 1, rocket: 0, flamer: 0, rail: 0, frost: 0, shock: 0, mortar: 0 },
+    recipes: [], strikes: { laser: true, rain: false }, strike: 'laser',
+    drone: { magnet: 0, zapper: 0 },
+    parts: { legs: ['walker'], arms: ['single'], head: ['visor'], back: ['none'] },
+    league: newLeague(0, 1),
+    progress: { ember: { battle: false, boss: false }, frost: { battle: false, boss: false }, volt: { battle: false, boss: false } },
+    medals: {}, stats: { blocks: 0, wins: 0, bosses: 0, salvage: 0, fused: 0, strikes: 0, customPlays: 0, battles: 0 },
+    maps: [null, null, null], sound: true,
+  };
+}
+
+export function loadSave() {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (raw) {
+      const s = JSON.parse(raw);
+      if (s && s.v === VERSION) return fillSave(s);
+    }
+  } catch (e) { /* storage may be blocked */ }
+  return null;
+}
+// Fill in anything a newer version added, so older saves keep working.
+export function fillSave(s) {
+  const base = newSave();
+  for (const k of Object.keys(base)) if (s[k] === undefined) s[k] = base[k];
+  for (const k of Object.keys(base.armoury)) if (s.armoury[k] === undefined) s.armoury[k] = 0;
+  for (const k of Object.keys(base.stats)) if (s.stats[k] === undefined) s.stats[k] = 0;
+  for (const k of Object.keys(base.parts)) if (!s.parts[k]) s.parts[k] = base.parts[k].slice();
+  for (const m of s.mechs) {
+    m.up = Object.assign({ shield: 0, armour: 0, weapon: 0 }, m.up);
+    m.parts = Object.assign({}, DEFAULT_PARTS, m.parts);
+    m.paint = Object.assign({}, PAINTS[0], m.paint);
+    if (!m.name) m.name = CHASSIS[m.chassis].name;
+  }
+  return s;
+}
+export function writeSave(s) {
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(s)); } catch (e) { /* ignore */ }
+}
+export function clearSave() { try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* ignore */ } }
+
+export function squadSlots(save) {
+  let n = 0;
+  for (const uid of save.squad) {
+    const m = save.mechs.find(x => x.uid === uid);
+    if (m) n += CHASSIS[m.chassis].slots;
+  }
+  return n;
+}
+
+export function worldUnlocked(save, i) {
+  if (i === 0) return true;
+  return !!save.progress[WORLDS[i - 1].id].boss;
+}
+
+// ---------- Maps ----------
+export const GRID = 40;      // cells across
+export const CELL = 4;       // world units per cell (and block size)
+export const HALF = GRID * CELL / 2;
+export const MAX_H = 8;      // tallest building in blocks
+
+// A map is plain data, so the map maker and the random maps share it.
+// h: building height per cell; g: ground per cell (0 normal, 1 lava, 2 ice).
+export function emptyMap(theme = 'moon') {
+  return { name: 'My map', theme, h: new Array(GRID * GRID).fill(0), g: new Array(GRID * GRID).fill(0),
+    enemies: [], start: { i: 20, j: 36 } };
+}
+
+// Small seeded random generator so a map can be rebuilt the same way.
+export function rng(seed) {
+  let s = (seed >>> 0) || 1;
+  return () => { s ^= s << 13; s >>>= 0; s ^= s >> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; };
+}
+
+export function randomMap(world, seed, kind) {
+  const r = rng(seed);
+  const m = emptyMap(world.id);
+  const idx = (i, j) => j * GRID + i;
+  // City blocks laid out on a loose grid with streets between them.
+  for (let bj = 4; bj < GRID - 4; bj += 5) {
+    for (let bi = 1; bi < GRID - 1; bi += 5) {
+      if (bj > GRID - 10) continue;          // keep the south (player) end clear
+      if (r() < 0.28) continue;
+      const w = 1 + Math.floor(r() * 3), d = 1 + Math.floor(r() * 3);
+      const tall = 2 + Math.floor(r() * (world.id === 'frost' ? 4 : 5));
+      for (let i = bi; i < Math.min(bi + w, GRID - 1); i++)
+        for (let j = bj; j < Math.min(bj + d, GRID - 1); j++)
+          m.h[idx(i, j)] = Math.max(1, tall - Math.floor(r() * 2));
+    }
+  }
+  // Hazard pools.
+  const g = world.hazard === 'lava' ? 1 : world.hazard === 'ice' ? 2 : 0;
+  if (g) {
+    const pools = 7 + Math.floor(r() * 4);
+    for (let p = 0; p < pools; p++) {
+      const ci = 3 + Math.floor(r() * (GRID - 6)), cj = 6 + Math.floor(r() * (GRID - 14));
+      const rad = 1.5 + r() * (g === 2 ? 3.5 : 2.5);
+      for (let i = 0; i < GRID; i++) for (let j = 0; j < GRID; j++) {
+        if ((i - ci) ** 2 + (j - cj) ** 2 < rad * rad && m.h[idx(i, j)] === 0 && j < GRID - 6) m.g[idx(i, j)] = g;
+      }
+    }
+  }
+  m.start = { i: 20, j: GRID - 3 };
+  return m;
+}
+
+// Enemy squad for a mission. Grows a little with each world and each replay.
+export function missionEnemies(worldIndex, kind, replays) {
+  const tier = worldIndex + Math.min(replays, 4) * 0.5;
+  const pool = tier < 1 ? ['sprocket', 'sprocket', 'bulwark'] : tier < 2 ? ['sprocket', 'bulwark', 'ironhorn', 'hammerhead']
+    : ['swiftwing', 'ironhorn', 'hammerhead', 'bastion'];
+  const weapons = tier < 1 ? ['blaster', 'blaster', 'rocket'] : tier < 2 ? ['blaster', 'rocket', 'frost', 'flamer'] : ['rocket', 'shock', 'rail', 'mortar', 'blaster'];
+  const count = kind === 'boss' ? 3 + Math.floor(tier) : 4 + Math.floor(tier * 1.5);
+  const lvl = Math.floor(tier);
+  const out = [];
+  for (let n = 0; n < count; n++) {
+    out.push({ chassis: pool[n % pool.length], weapon: weapons[(n * 7 + worldIndex) % weapons.length], lvl });
+  }
+  if (kind === 'battle' && tier >= 2) out.push({ chassis: 'skybreaker', weapon: 'rocket', lvl });
+  return out;
+}
+
+export function makeEnemyMech(spec) {
+  const m = newMech(spec.chassis, spec.weapon);
+  const l = Math.min(spec.lvl || 0, 4);
+  m.up = { shield: l, armour: l, weapon: l };
+  m.parts = { legs: l >= 3 ? 'runner' : 'walker', arms: l >= 2 ? 'twin' : 'single', head: l >= 1 ? 'horns' : 'visor', back: l >= 3 ? 'plates' : 'none' };
+  return m;
+}
+
+// ---------- Ranks ----------
+export const RANKS = [
+  { level: 1, name: 'Cadet' }, { level: 2, name: 'Private' }, { level: 3, name: 'Corporal' }, { level: 4, name: 'Sergeant' },
+  { level: 6, name: 'Lieutenant' }, { level: 8, name: 'Captain' }, { level: 10, name: 'Major' }, { level: 13, name: 'Commander' },
+  { level: 16, name: 'Star Marshal' },
+];
+export function rankFor(level) {
+  let r = RANKS[0], n = 0;
+  RANKS.forEach((x, i) => { if (level >= x.level) { r = x; n = i; } });
+  return { name: r.name, index: n, next: RANKS[n + 1] || null };
+}
+
+// ---------- Leagues ----------
+// Ben plays a season of matches against rival pilots. The top two of each
+// season move up a league. Nobody moves down, so it is never a step back.
+export const LEAGUES = [
+  { name: 'Bronze',   color: '#c9814a', prize: 400 },
+  { name: 'Silver',   color: '#c8d0da', prize: 700 },
+  { name: 'Gold',     color: '#f2c230', prize: 1100 },
+  { name: 'Platinum', color: '#8fe8e0', prize: 1600 },
+  { name: 'Comet',    color: '#ff7a1a', prize: 2400 },
+];
+export const SEASON_MATCHES = 5;
+export const RIVALS = ['Gearbeard', 'Nova Jinx', 'Captain Kettle', 'Dusty Bolts', 'Zara Quake', 'Turbo Moth', 'Pixel Pike',
+  'Sergeant Crunch', 'Luna Lugnut', 'Rook Rivet', 'Baron Bounce', 'Mira Static', 'Copper Kid', 'Old Smokestack'];
+
+export function newLeague(tier, season, seed = Date.now()) {
+  const r = rng(seed);
+  const names = RIVALS.slice().sort(() => r() - 0.5).slice(0, 7);
+  return {
+    tier, season, match: 0, done: false,
+    table: [{ name: 'You', pts: 0, me: true, skill: 0 }].concat(names.map((n, k) => ({ name: n, pts: 0, skill: 0.3 + r() * 0.5 + k * 0.01 }))),
+  };
+}
+export function leagueOpponent(lg) {
+  const rivals = lg.table.filter(t => !t.me);
+  return rivals[lg.match % rivals.length];
+}
+// Fill in the other matches of the round after Ben plays.
+export function playLeagueRound(lg, won, bonus) {
+  const me = lg.table.find(t => t.me);
+  const opp = leagueOpponent(lg);
+  me.pts += (won ? 3 : 0) + (bonus ? 1 : 0);
+  if (!won) opp.pts += 3;
+  for (const t of lg.table) {
+    if (t.me || t === opp) continue;
+    if (Math.random() < t.skill * 0.75) t.pts += 3;
+  }
+  lg.match++;
+  if (lg.match >= SEASON_MATCHES) lg.done = true;
+  return leaguePlace(lg);
+}
+export function leagueSorted(lg) { return lg.table.slice().sort((a, b) => b.pts - a.pts || (a.me ? -1 : b.me ? 1 : 0)); }
+export function leaguePlace(lg) { return leagueSorted(lg).findIndex(t => t.me) + 1; }

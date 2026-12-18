@@ -1,0 +1,1030 @@
+// Cometforge: menus, Workshop, Hangar, Galaxy, Leagues, Map Maker, controls
+// and the main loop.
+import * as THREE from 'three';
+import * as D from './data.js';
+import { Battle } from './battle.js';
+import { buildMech } from './models.js';
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmt = n => Math.round(n).toLocaleString('en-AU');
+
+let save = null;
+let screen = 'home';
+let battle = null, paused = false, resultShown = false, battleFrom = 'galaxy';
+let renderer = null;
+const preview = { scene: null, camera: null, mech: null, data: null, spin: 0, mode: 'right' };
+const input = { moveX: 0, moveY: 0, lookDX: 0, lookDY: 0, turn: 0, fire: false, autoFire: false, touch: false, skill: false, strike: false, swap: false };
+const keys = new Set();
+let hangarTab = 'squad', workshopTab = 'parts', workshopMech = null, fuseA = null, fuseB = null;
+
+// ---------------- Saving ----------------
+function persist() {
+  D.writeSave(save);
+}
+
+// ---------------- Sound (made with the browser, no files) ----------------
+let ac = null;
+const lastSfx = {};
+function ensureAudio() {
+  if (ac) { if (ac.state === 'suspended') ac.resume().catch(() => {}); return; }
+  try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { ac = null; }
+}
+function tone(f, dur, type = 'square', vol = 0.06, f2 = null, delay = 0) {
+  const t = ac.currentTime + delay;
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.type = type; o.frequency.setValueAtTime(f, t);
+  if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(ac.destination); o.start(t); o.stop(t + dur + 0.02);
+}
+let noiseBuf = null;
+function noise(dur, vol = 0.2, lp = 1200, delay = 0) {
+  if (!noiseBuf) { noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+  const t = ac.currentTime + delay;
+  const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+  s.buffer = noiseBuf; f.type = 'lowpass'; f.frequency.value = lp;
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  s.connect(f).connect(g).connect(ac.destination); s.start(t); s.stop(t + dur);
+}
+function sfx(name) {
+  if (!ac || !save?.sound) return;
+  const now = performance.now();
+  if (now - (lastSfx[name] || 0) < 60) return;
+  lastSfx[name] = now;
+  try {
+    switch (name) {
+      case 'shot': tone(900, 0.07, 'square', 0.03, 300); break;
+      case 'rocket': noise(0.25, 0.08, 1800); tone(220, 0.2, 'sawtooth', 0.02, 110); break;
+      case 'beam': tone(1400, 0.25, 'sawtooth', 0.04, 200); break;
+      case 'flame': noise(0.15, 0.05, 900); break;
+      case 'boom': noise(0.5, 0.25, 700); tone(90, 0.4, 'sine', 0.15, 40); break;
+      case 'bigboom': noise(0.9, 0.35, 500); tone(70, 0.7, 'sine', 0.2, 30); break;
+      case 'crumble': noise(0.35, 0.08, 500); break;
+      case 'crunch': noise(0.4, 0.15, 400); break;
+      case 'coin': tone(1100, 0.08, 'sine', 0.05); tone(1650, 0.1, 'sine', 0.05, null, 0.06); break;
+      case 'salvage': tone(520, 0.12, 'triangle', 0.07); tone(780, 0.15, 'triangle', 0.07, null, 0.08); break;
+      case 'swap': tone(500, 0.12, 'triangle', 0.06, 900); break;
+      case 'heal': [523, 659, 784].forEach((f, i) => tone(f, 0.2, 'sine', 0.06, null, i * 0.08)); break;
+      case 'freeze': tone(2000, 0.5, 'sine', 0.05, 300); break;
+      case 'zap': tone(300, 0.3, 'sawtooth', 0.06, 1800); break;
+      case 'cloak': tone(700, 0.4, 'sine', 0.05, 150); break;
+      case 'laser': tone(200, 2.2, 'sawtooth', 0.06, 120); noise(2.2, 0.1, 900); break;
+      case 'alarm': tone(880, 0.15, 'square', 0.05); tone(660, 0.15, 'square', 0.05, null, 0.18); tone(880, 0.15, 'square', 0.05, null, 0.36); break;
+      case 'thunder': noise(1.0, 0.3, 300); break;
+      case 'win': [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.3, 'triangle', 0.08, null, i * 0.12)); break;
+      case 'lose': [392, 330, 262].forEach((f, i) => tone(f, 0.35, 'triangle', 0.08, null, i * 0.18)); break;
+      case 'buy': tone(660, 0.08, 'square', 0.04); tone(990, 0.12, 'square', 0.04, null, 0.07); break;
+      case 'ui': tone(600, 0.05, 'square', 0.025); break;
+      case 'medal': [784, 988, 1318].forEach((f, i) => tone(f, 0.25, 'triangle', 0.07, null, i * 0.1)); break;
+    }
+  } catch (e) { /* sound is optional */ }
+}
+
+// ---------------- Toasts ----------------
+function toast(text) {
+  const box = $('toasts');
+  const el = document.createElement('div');
+  el.className = 'toast';
+  el.textContent = text;
+  box.appendChild(el);
+  while (box.children.length > 3) box.firstChild.remove();
+  setTimeout(() => el.remove(), 2600);
+}
+
+// ---------------- Dialogs ----------------
+function dialog(html, onOpen) {
+  $('dialogBox').innerHTML = html;
+  $('dialog').classList.add('on');
+  onOpen?.($('dialogBox'));
+}
+function closeDialog() { $('dialog').classList.remove('on'); $('dialogBox').innerHTML = ''; }
+
+// ---------------- Little pictures ----------------
+function rankBadge(level) {
+  const r = D.rankFor(level);
+  const n = r.index;
+  let shapes = '';
+  if (n >= 6) shapes = '<path d="M16 3l3.5 7.5 8 1-6 5.5 1.7 8L16 21l-7.2 4 1.7-8-6-5.5 8-1z" fill="#ffd23f"/>';
+  else for (let k = 0; k < Math.max(1, n); k++) shapes += `<path d="M5 ${22 - k * 6}l11-6 11 6" fill="none" stroke="${n === 0 ? '#9fb0d0' : '#ffd23f'}" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>`;
+  return `<span class="badge"><svg viewBox="0 0 32 32" aria-hidden="true">${shapes}</svg>${esc(r.name)}</span>`;
+}
+function wallet() {
+  return `<div class="wallet"><span class="chip"><i class="c"></i>${fmt(save.credits)}</span><span class="chip"><i class="s"></i>${fmt(save.salvage)} salvage</span></div>`;
+}
+function price(credits, salvage) {
+  return `<span class="price">${fmt(credits)}</span>${salvage ? ` <span class="muted">+ ${salvage} salvage</span>` : ''}`;
+}
+function canPay(c, s = 0) { return save.credits >= c && save.salvage >= s; }
+function pay(c, s = 0) { if (!canPay(c, s)) return false; save.credits -= c; save.salvage -= s; sfx('buy'); return true; }
+
+// ---------------- 3D preview for menus ----------------
+function setupPreview() {
+  const sc = new THREE.Scene();
+  sc.background = new THREE.Color(0x0b1020);
+  sc.fog = new THREE.Fog(0x0b1020, 40, 120);
+  sc.add(new THREE.HemisphereLight(0xdde8ff, 0x202840, 1.3));
+  const key = new THREE.DirectionalLight(0xffffff, 1.6); key.position.set(10, 20, 14); sc.add(key);
+  const rim = new THREE.DirectionalLight(0xff9a50, 1.2); rim.position.set(-14, 8, -10); sc.add(rim);
+  const pad = new THREE.Mesh(new THREE.CylinderGeometry(7, 7.6, 0.8, 40), new THREE.MeshLambertMaterial({ color: 0x1a2440 }));
+  pad.position.y = -0.4; sc.add(pad);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(7.1, 0.12, 6, 60), new THREE.MeshBasicMaterial({ color: 0xff7a1a }));
+  ring.rotation.x = Math.PI / 2; ring.position.y = 0.02; sc.add(ring);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshLambertMaterial({ color: 0x101830 }));
+  floor.rotation.x = -Math.PI / 2; floor.position.y = -0.8; sc.add(floor);
+  const n = 500, pos = new Float32Array(n * 3);
+  for (let k = 0; k < n; k++) { const a = Math.random() * Math.PI * 2, r = 80 + Math.random() * 60; pos[k * 3] = Math.cos(a) * r; pos[k * 3 + 1] = Math.random() * 80 + 5; pos[k * 3 + 2] = Math.sin(a) * r; }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  sc.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 0.7, fog: false })));
+  preview.scene = sc;
+  preview.pad = pad;
+  preview.camera = new THREE.PerspectiveCamera(40, 1, 0.5, 400);
+}
+
+function previewMech(data) {
+  if (!preview.scene) return;
+  if (preview.mech) {
+    preview.scene.remove(preview.mech.root);
+    preview.mech.root.traverse(o => { if (o.material && !Array.isArray(o.material)) o.material.dispose?.(); });
+  }
+  preview.data = data;
+  if (!data) { preview.mech = null; return; }
+  const accent = D.CLANS[save.clan || 'thornroot'].color;
+  preview.mech = buildMech(data.chassis, { team: 'ally', accent, parts: data.parts, paint: data.paint });
+  preview.mech.ring.visible = false;
+  const st = D.mechStats(data);
+  if (st.fly) preview.mech.root.position.y = 1.5; else if (st.hover) preview.mech.root.position.y = 0.8;
+  preview.scene.add(preview.mech.root);
+  const s = D.CHASSIS[data.chassis].scale;
+  const scale = s > 2 ? 1.6 : 1; // Titans are shown smaller so they fit
+  preview.mech.root.scale.setScalar(s * scale / (s > 2 ? s / 1.9 : 1));
+}
+
+function framePreview() {
+  const w = window.innerWidth, h = window.innerHeight;
+  const cam = preview.camera;
+  cam.aspect = w / h;
+  const portrait = h > w;
+  const m = preview.mech;
+  const hgt = m ? m.height * m.root.scale.x + m.root.position.y : 6;
+  const dist = Math.max(14, hgt * 2.3) * (portrait ? 1.35 : 1);
+  cam.position.set(dist * 0.55, hgt * 0.75, dist);
+  cam.lookAt(0, hgt * 0.45, 0);
+  if (portrait) cam.setViewOffset(w, h, 0, h * 0.24, w, h);
+  else if (preview.mode === 'left') cam.setViewOffset(w, h, w * 0.24, 0, w, h);
+  else cam.setViewOffset(w, h, -w * 0.2, 0, w, h);
+  cam.updateProjectionMatrix();
+}
+
+// ---------------- Screens ----------------
+const SCREENS = ['home', 'galaxy', 'league', 'hangar', 'workshop', 'medals', 'maker'];
+const RENDER = {};
+function show(name) {
+  screen = name;
+  for (const s of SCREENS) $(s).classList.toggle('on', s === name);
+  const withPreview = { home: 'right', hangar: 'left', workshop: 'left' };
+  preview.mode = withPreview[name] || null;
+  for (const s of ['league', 'medals']) $(s).style.background = 'var(--bg)';
+  RENDER[name]?.();
+}
+
+function topbar(title, back = 'home') {
+  return `<div class="topbar">${back ? `<button class="ghost" data-go="${back}">‹ Back</button>` : ''}<h2>${esc(title)}</h2>${wallet()}</div>`;
+}
+function bindGo(root) {
+  root.querySelectorAll('[data-go]').forEach(b => b.onclick = () => { sfx('ui'); show(b.dataset.go); });
+}
+function squadMechs() { return save.squad.map(uid => save.mechs.find(m => m.uid === uid)).filter(Boolean); }
+
+// ----- Home -----
+RENDER.home = () => {
+  const el = $('home');
+  const lg = save.league, L = D.LEAGUES[lg.tier];
+  const need = D.xpForLevel(save.level);
+  el.innerHTML = `
+    <div class="topbar"><div style="flex:1"></div>${wallet()}</div>
+    <div class="title">
+      <div class="big">Cometforge</div>
+      <div class="rankline">${rankBadge(save.level)}<b>${esc(save.pilot)}</b><span class="muted">Level ${save.level}</span>
+        <span class="chip" style="border-color:${L.color}"><i class="c" style="background:${L.color}"></i>${L.name} League</span></div>
+      <div class="bar" style="max-width:360px;height:8px"><i style="width:${Math.min(100, save.xp / need * 100)}%;background:var(--gold)"></i></div>
+      <div class="menu">
+        <button class="go" id="hGalaxy">Galaxy battles</button>
+        <button id="hLeague">League</button>
+        <button id="hHangar">Hangar and shop</button>
+        <button id="hWork">Mech Workshop</button>
+        <button id="hMaker">Map Maker</button>
+        <button id="hMedals">Rank and medals</button>
+        <button class="ghost" id="hSettings">Settings</button>
+      </div>
+    </div>`;
+  $('hGalaxy').onclick = () => { sfx('ui'); show('galaxy'); };
+  $('hLeague').onclick = () => { sfx('ui'); show('league'); };
+  $('hHangar').onclick = () => { sfx('ui'); show('hangar'); };
+  $('hWork').onclick = () => { sfx('ui'); show('workshop'); };
+  $('hMaker').onclick = () => { sfx('ui'); show('maker'); };
+  $('hMedals').onclick = () => { sfx('ui'); show('medals'); };
+  $('hSettings').onclick = settings;
+  previewMech(squadMechs()[0] || save.mechs[0]);
+};
+
+function settings() {
+  dialog(`<h2>Settings</h2>
+    <p><label>Pilot name<br><input id="sName" maxlength="16" value="${esc(save.pilot)}"></label></p>
+    <p><label><input type="checkbox" id="sSound" ${save.sound ? 'checked' : ''} style="min-height:auto;width:22px;height:22px;vertical-align:middle"> Sound effects</label></p>
+    <p class="note">Your progress saves in this browser on this device.</p>
+    <div class="btns"><button class="go" id="sOk">Done</button><button class="ghost" id="sClan">Change clan</button><button class="ghost" id="sReset">Start over</button></div>`, () => {
+    $('sOk').onclick = () => { save.pilot = ($('sName').value.trim() || 'Pilot').slice(0, 16); save.sound = $('sSound').checked; persist(); closeDialog(); show(screen); };
+    $('sClan').onclick = () => clanPicker(false);
+    $('sReset').onclick = () => dialog(`<h2>Start over?</h2><p>This wipes all your mechs, cash, medals and maps on this device. It can't be undone.</p>
+      <div class="btns"><button id="rNo" class="go">Keep my game</button><button id="rYes">Wipe and start over</button></div>`, () => {
+      $('rNo').onclick = closeDialog;
+      $('rYes').onclick = () => { D.clearSave(); save = D.newSave(); persist(); clanPicker(true); };
+    });
+  });
+}
+
+function clanPicker(first) {
+  let pick = save.clan || null;
+  const draw = () => dialog(`<h2>${first ? 'Welcome, pilot!' : 'Pick your clan'}</h2>
+    ${first ? `<p>Every clan has a secret skill that only its pilots can use. Which clan will you lead?</p>
+      <p><label>Your pilot name<br><input id="cName" maxlength="16" value="${esc(save.pilot === 'Pilot' ? '' : save.pilot)}" placeholder="Pilot"></label></p>` : ''}
+    <div class="clans">${Object.entries(D.CLANS).map(([k, c]) => `<button data-clan="${k}" class="${pick === k ? 'on' : ''}" style="border-left:6px solid ${c.css}"><b>${c.name}</b><span>${c.skill}</span><span class="muted">${c.desc}</span></button>`).join('')}</div>
+    <div class="btns"><button class="go" id="cGo" ${pick ? '' : 'disabled'}>${first ? 'Start my clan' : 'Done'}</button></div>`, (box) => {
+    box.querySelectorAll('[data-clan]').forEach(b => b.onclick = () => {
+      if (first) save.pilot = ($('cName').value.trim() || 'Pilot').slice(0, 16);
+      pick = b.dataset.clan; sfx('ui'); draw();
+    });
+    $('cGo').onclick = () => {
+      if (!pick) return;
+      if (first) save.pilot = ($('cName').value.trim() || save.pilot || 'Pilot').slice(0, 16);
+      save.clan = pick; persist(); closeDialog(); show('home');
+      if (first) setTimeout(() => dialog(`<h2>Your squad is ready</h2>
+        <p>You have five mechs. In battle you drive one, and your squad mates fight beside you. Tap a squad button at the bottom to jump into another mech.</p>
+        <p>Knock down buildings and beat enemies for cash. Your drone grabs the cash and salvage for you.</p>
+        <p>Spend it in the Hangar and the Mech Workshop.</p>
+        <div class="btns"><button class="go" id="tGo">To the galaxy</button><button class="ghost" id="tNo">Later</button></div>`, () => {
+        $('tGo').onclick = () => { closeDialog(); show('galaxy'); };
+        $('tNo').onclick = closeDialog;
+      }), 100);
+    };
+  });
+  draw();
+}
+
+// ----- Galaxy -----
+RENDER.galaxy = () => {
+  const el = $('galaxy');
+  const slots = D.squadSlots(save);
+  el.innerHTML = `<div class="stars"></div>${topbar('Galaxy map')}
+    <div class="topbar" style="margin-top:8px"><span class="chip">Squad: ${slots} of 5 slots</span><button class="ghost" data-go="hangar">Change squad</button></div>
+    <div class="planets">${D.WORLDS.map((w, i) => {
+      const open = D.worldUnlocked(save, i);
+      const pr = save.progress[w.id];
+      return `<div class="planet">
+        <div class="orb" style="background:radial-gradient(circle at 35% 35%, #fff4 0, ${w.planet} 35%, #000 140%)${open ? '' : ';filter:grayscale(1) brightness(.5)'}"></div>
+        ${open ? '' : `<div class="locked">Beat ${esc(D.WORLDS[i - 1].boss.name)} to unlock</div>`}
+        <h3>${esc(w.name)}</h3>
+        <p>${esc(w.blurb)} Ruled by the ${D.CLANS[w.clan].name} clan.</p>
+        <div class="row">
+          <button ${open ? '' : 'disabled'} data-m="battle" data-w="${i}">${pr.battle ? 'Battle again' : 'Battle'}</button>
+          <button class="${pr.battle && !pr.boss ? 'go' : ''}" ${open && pr.battle ? '' : 'disabled'} data-m="boss" data-w="${i}">Boss: ${esc(w.boss.name)}</button>
+        </div>
+        ${pr.boss ? '<span class="done">Boss beaten</span>' : pr.battle ? '<span class="muted">Boss Titan ready</span>' : ''}
+      </div>`;
+    }).join('')}</div>`;
+  bindGo(el);
+  el.querySelectorAll('[data-m]').forEach(b => b.onclick = () => launch(makeMission(b.dataset.m, +b.dataset.w), 'galaxy'));
+};
+
+function makeMission(kind, wi) {
+  const world = D.WORLDS[wi];
+  const pr = save.progress[world.id];
+  const replays = pr.replays || 0;
+  const map = D.randomMap(world, (Math.random() * 1e9) | 0, kind);
+  const enemies = D.missionEnemies(wi, kind, replays);
+  if (kind === 'boss') enemies.push({ chassis: 'skybreaker', weapon: ['rocket', 'frost', 'shock'][wi], lvl: wi, boss: true, i: 20, j: 4 });
+  return { kind, world, worldIndex: wi, map, enemies, boss: kind === 'boss' ? world.boss : null,
+    enemyDmg: 0.48 + 0.08 * wi + Math.min(replays, 4) * 0.02, bossHpMult: (kind === 'boss' && !pr.boss ? 0.85 : 1) + 0.15 * Math.min(replays, 5),
+    title: kind === 'boss' ? `${world.name}: Boss ${world.boss.name}` : `${world.name}: Battle` };
+}
+
+// ----- League -----
+RENDER.league = () => {
+  const el = $('league');
+  const lg = save.league, L = D.LEAGUES[lg.tier];
+  const opp = D.leagueOpponent(lg);
+  el.innerHTML = `${topbar('League')}
+    <div class="side" style="left:calc(16px + var(--sal));width:auto;right:calc(16px + var(--sar));top:calc(76px + var(--sat))">
+      <div class="league-head"><span class="big" style="color:${L.color}">${L.name} League</span><span class="chip">Season ${lg.season}</span><span class="chip">Match ${Math.min(lg.match + 1, D.SEASON_MATCHES)} of ${D.SEASON_MATCHES}</span></div>
+      <p class="muted">Win a match for 3 points. Win without losing a mech for 1 bonus point. The top 2 at the end of the season move up a league.</p>
+      <table><thead><tr><th>#</th><th>Pilot</th><th>Points</th></tr></thead><tbody>
+        ${D.leagueSorted(lg).map((t, i) => `<tr class="${t.me ? 'me' : ''}"><td>${i + 1}</td><td>${t.me ? esc(save.pilot) + ' (you)' : esc(t.name)}${!t.me && t === opp ? ' <span class="tag t">next</span>' : ''}</td><td>${t.pts}</td></tr>`).join('')}
+      </tbody></table>
+      <div class="btns" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px"><button class="go" id="lPlay">Play match vs ${esc(opp.name)}</button><button class="ghost" data-go="hangar">Change squad</button></div>
+      <p class="note">Leagues: ${D.LEAGUES.map(x => x.name).join(', ')}. Season prize for 1st place here: ${fmt(L.prize)} cash.</p>
+    </div>`;
+  bindGo(el);
+  $('lPlay').onclick = () => launch(makeLeagueMission(), 'league');
+};
+
+function makeLeagueMission() {
+  const lg = save.league;
+  const opp = D.leagueOpponent(lg);
+  const wi = Math.floor(Math.random() * 3);
+  const world = D.WORLDS[wi];
+  const tierF = Math.min(2.6, lg.tier * 0.65 + opp.skill);
+  const enemies = D.missionEnemies(Math.min(2, Math.floor(tierF)), 'battle', Math.max(0, lg.tier - 1) * 2);
+  return { kind: 'league', world, worldIndex: wi, map: D.randomMap(world, (Math.random() * 1e9) | 0, 'battle'), enemies,
+    enemyDmg: 0.5 + 0.07 * lg.tier, opponent: opp.name, title: `League match vs ${opp.name}` };
+}
+
+// ----- Hangar -----
+RENDER.hangar = () => {
+  const el = $('hangar');
+  el.innerHTML = `${topbar('Hangar')}<div class="side"><div class="tabs">
+      ${[['squad', 'Squad'], ['shop', 'Shop'], ['fusion', 'Fusion Lab']].map(([k, n]) => `<button data-tab="${k}" class="${hangarTab === k ? 'on' : ''}">${n}</button>`).join('')}
+    </div><div id="hBody"></div></div>`;
+  bindGo(el);
+  el.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { hangarTab = b.dataset.tab; sfx('ui'); RENDER.hangar(); });
+  const body = $('hBody');
+  if (hangarTab === 'squad') hangarSquad(body);
+  else if (hangarTab === 'shop') hangarShop(body);
+  else fusionLab(body);
+};
+
+function mechLine(m) {
+  const ch = D.CHASSIS[m.chassis];
+  const p = m.parts;
+  return `${ch.cls} · ${D.WEAPONS[m.weapon].name} · ${D.PARTS.legs[p.legs].name} legs, ${D.PARTS.arms[p.arms].name}`;
+}
+
+function hangarSquad(body) {
+  const slots = D.squadSlots(save);
+  body.innerHTML = `<p><b>${slots} of 5 slots used.</b> <span class="muted">Titans take 2 slots. Tap a mech to look at it.</span></p>
+    <div class="grid">${save.mechs.map(m => {
+      const inSq = save.squad.includes(m.uid);
+      const ch = D.CHASSIS[m.chassis];
+      const room = slots + ch.slots <= 5;
+      return `<div class="card ${inSq ? 'sel' : ''}" data-look="${m.uid}"><h3>${esc(m.name)}</h3><p>${esc(mechLine(m))}</p>
+        <div class="row">${ch.cls === 'Titan' ? '<span class="tag t">Titan, 2 slots</span>' : ''}
+        <button data-sq="${m.uid}" ${!inSq && !room ? 'disabled' : ''}>${inSq ? 'Take out' : 'Add to squad'}</button>
+        <button class="ghost" data-ws="${m.uid}">Workshop</button></div></div>`;
+    }).join('')}</div>`;
+  body.querySelectorAll('[data-look]').forEach(c => c.onclick = (e) => { if (e.target.closest('button')) return; previewMech(save.mechs.find(m => m.uid === c.dataset.look)); });
+  body.querySelectorAll('[data-sq]').forEach(b => b.onclick = () => {
+    const uid = b.dataset.sq;
+    if (save.squad.includes(uid)) { if (save.squad.length > 1) save.squad = save.squad.filter(u => u !== uid); else toast('Your squad needs at least one mech.'); }
+    else save.squad.push(uid);
+    sfx('ui'); persist(); RENDER.hangar();
+  });
+  body.querySelectorAll('[data-ws]').forEach(b => b.onclick = () => { workshopMech = b.dataset.ws; show('workshop'); });
+  previewMech(squadMechs()[0]);
+}
+
+function hangarShop(body) {
+  const mechCards = D.SHOP_MECHS.map(k => {
+    const c = D.CHASSIS[k];
+    return `<div class="card"><h3>${c.name}</h3><p>${c.cls}${c.cls === 'Titan' ? ': 4x the size and power. Takes 2 squad slots.' : ''}</p>
+      <p>Armour ${c.hp} · Speed ${c.speed}</p><div class="row">${price(c.cost, c.salvage)}<button data-buy-mech="${k}" ${canPay(c.cost, c.salvage) ? '' : 'disabled'}>Buy</button></div></div>`;
+  }).join('');
+  const weaponCards = D.SHOP_WEAPONS.filter(k => D.WEAPONS[k].cost > 0).map(k => {
+    const w = D.WEAPONS[k];
+    return `<div class="card"><h3>${w.name}</h3><p>${w.desc}</p><p>In your armoury: ${save.armoury[k] || 0}</p>
+      <div class="row">${price(w.cost)}<button data-buy-w="${k}" ${canPay(w.cost) ? '' : 'disabled'}>Buy</button></div></div>`;
+  }).join('');
+  const strikeCards = Object.entries(D.STRIKES).map(([k, s]) => {
+    const own = save.strikes[k];
+    return `<div class="card ${save.strike === k ? 'sel' : ''}"><h3>${s.name}</h3><p>${s.desc}</p><div class="row">
+      ${own ? (save.strike === k ? '<span class="tag">In use</span>' : `<button data-use-strike="${k}">Use this one</button>`) : `${price(s.cost, s.salvage)}<button data-buy-strike="${k}" ${canPay(s.cost, s.salvage) ? '' : 'disabled'}>Buy</button>`}
+      </div></div>`;
+  }).join('');
+  const droneCards = Object.entries(D.DRONE).map(([k, d]) => {
+    const lvl = save.drone[k];
+    const cost = d.costs[lvl];
+    return `<div class="card"><h3>Drone ${d.name}</h3><p>${d.desc}</p><div class="pips">${Array.from({ length: d.max }, (_, i) => `<i class="${i < lvl ? 'on' : ''}"></i>`).join('')}</div>
+      <div class="row">${lvl >= d.max ? '<span class="tag">Maxed out</span>' : `${price(cost)}<button data-buy-drone="${k}" ${canPay(cost) ? '' : 'disabled'}>Upgrade</button>`}</div></div>`;
+  }).join('');
+  body.innerHTML = `<h3>Mechs</h3><div class="grid">${mechCards}</div>
+    <h3 style="margin-top:14px">Weapons</h3><div class="grid">${weaponCards}</div>
+    <h3 style="margin-top:14px">Mothership strikes</h3><div class="grid">${strikeCards}</div>
+    <h3 style="margin-top:14px">Companion drone</h3><div class="grid">${droneCards}</div>
+    <p class="note">New legs, arms, heads and backpacks are in the Mech Workshop.</p>`;
+  body.querySelectorAll('[data-buy-mech]').forEach(b => b.onclick = () => {
+    const k = b.dataset.buyMech, c = D.CHASSIS[k];
+    if (!pay(c.cost, c.salvage)) return;
+    const m = D.newMech(k, 'blaster');
+    save.mechs.push(m);
+    if (D.squadSlots(save) + c.slots <= 5) save.squad.push(m.uid);
+    if (c.cls === 'Titan') award('bigboots');
+    persist(); toast(`${c.name} joined your hangar!`); previewMech(m); RENDER.hangar();
+  });
+  body.querySelectorAll('[data-buy-w]').forEach(b => b.onclick = () => {
+    const k = b.dataset.buyW;
+    if (!pay(D.WEAPONS[k].cost)) return;
+    save.armoury[k] = (save.armoury[k] || 0) + 1; persist(); toast(`${D.WEAPONS[k].name} added to your armoury.`); RENDER.hangar();
+  });
+  body.querySelectorAll('[data-buy-strike]').forEach(b => b.onclick = () => {
+    const k = b.dataset.buyStrike, s = D.STRIKES[k];
+    if (!pay(s.cost, s.salvage)) return;
+    save.strikes[k] = true; save.strike = k; persist(); RENDER.hangar();
+  });
+  body.querySelectorAll('[data-use-strike]').forEach(b => b.onclick = () => { save.strike = b.dataset.useStrike; persist(); RENDER.hangar(); });
+  body.querySelectorAll('[data-buy-drone]').forEach(b => b.onclick = () => {
+    const k = b.dataset.buyDrone, d = D.DRONE[k];
+    if (!pay(d.costs[save.drone[k]])) return;
+    save.drone[k]++; persist(); RENDER.hangar();
+  });
+}
+
+function fusionLab(body) {
+  const owned = Object.keys(D.WEAPONS).filter(k => (save.armoury[k] || 0) > 0);
+  const pick = (k, sel) => `<button data-f="${k}" class="${sel ? 'on' : ''}" style="${sel ? 'border-color:var(--cyan)' : ''}">${D.WEAPONS[k].name} ×${save.armoury[k]}</button>`;
+  const recipe = fuseA && fuseB ? D.findRecipe(fuseA, fuseB) : null;
+  const book = D.RECIPES.map(r => {
+    const known = save.recipes.includes(r.out);
+    return `<div class="card"><h3>${known ? D.WEAPONS[r.out].name : '???'}</h3><p>${D.WEAPONS[r.a].name} + ${known ? D.WEAPONS[r.b].name : '???'}</p>${known ? `<p>${D.WEAPONS[r.out].desc}</p>` : ''}</div>`;
+  }).join('');
+  body.innerHTML = `<p>Put two weapons from your armoury into the lab. If they fuse, you get a brand new weapon. It costs ${price(D.FUSE_COST.credits, D.FUSE_COST.salvage)} and uses up both weapons.</p>
+    <p class="muted">Weapons fitted to a mech aren't in the armoury. Buy spares in the Shop.</p>
+    <p><b>First weapon:</b></p><div class="toolset" id="fa">${owned.map(k => pick(k, fuseA === k)).join('') || '<span class="muted">Your armoury is empty.</span>'}</div>
+    <p><b>Second weapon:</b></p><div class="toolset" id="fb">${owned.filter(k => k !== fuseA || save.armoury[k] > 1).map(k => pick(k, fuseB === k)).join('') || '<span class="muted">You need a second weapon.</span>'}</div>
+    <div class="btns" style="display:flex;gap:10px;margin:14px 0"><button class="go" id="fuseGo" ${fuseA && fuseB && canPay(D.FUSE_COST.credits, D.FUSE_COST.salvage) ? '' : 'disabled'}>Fuse them</button></div>
+    <h3>Recipe book</h3><div class="grid">${book}</div>`;
+  body.querySelectorAll('#fa [data-f]').forEach(b => b.onclick = () => { fuseA = b.dataset.f; if (fuseB === fuseA && save.armoury[fuseA] < 2) fuseB = null; sfx('ui'); RENDER.hangar(); });
+  body.querySelectorAll('#fb [data-f]').forEach(b => b.onclick = () => { fuseB = b.dataset.f; sfx('ui'); RENDER.hangar(); });
+  $('fuseGo').onclick = () => {
+    if (!recipe) { toast('Those two won\'t fuse. Try another pair!'); return; }
+    if (!pay(D.FUSE_COST.credits, D.FUSE_COST.salvage)) return;
+    save.armoury[fuseA]--; save.armoury[fuseB]--;
+    save.armoury[recipe.out] = (save.armoury[recipe.out] || 0) + 1;
+    if (!save.recipes.includes(recipe.out)) save.recipes.push(recipe.out);
+    save.stats.fused++;
+    award('inventor');
+    persist();
+    sfx('medal');
+    dialog(`<h2>${D.WEAPONS[recipe.out].name}!</h2><p>${D.WEAPONS[recipe.out].desc}</p><p class="muted">It's in your armoury. Fit it to a mech in the Workshop.</p>
+      <div class="btns"><button class="go" id="fOk">Great</button></div>`, () => { $('fOk').onclick = closeDialog; });
+    fuseA = fuseB = null; RENDER.hangar();
+  };
+}
+
+// ----- Workshop -----
+RENDER.workshop = () => {
+  const el = $('workshop');
+  if (!save.mechs.find(m => m.uid === workshopMech)) workshopMech = (squadMechs()[0] || save.mechs[0]).uid;
+  const m = save.mechs.find(x => x.uid === workshopMech);
+  el.innerHTML = `${topbar('Mech Workshop')}<div class="side">
+    <div class="toolset" style="margin-bottom:10px">${save.mechs.map(x => `<button data-pick="${x.uid}" class="${x.uid === m.uid ? 'on' : ''}">${esc(x.name)}</button>`).join('')}</div>
+    <div class="tabs">${[['parts', 'Parts'], ['paint', 'Paint and name'], ['upgrades', 'Upgrades'], ['weapon', 'Weapon']].map(([k, n]) => `<button data-tab="${k}" class="${workshopTab === k ? 'on' : ''}">${n}</button>`).join('')}</div>
+    <div id="wBody"></div></div>`;
+  bindGo(el);
+  el.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => { workshopMech = b.dataset.pick; sfx('ui'); RENDER.workshop(); });
+  el.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { workshopTab = b.dataset.tab; sfx('ui'); RENDER.workshop(); });
+  const body = $('wBody');
+  if (workshopTab === 'parts') wsParts(body, m);
+  else if (workshopTab === 'paint') wsPaint(body, m);
+  else if (workshopTab === 'upgrades') wsUpgrades(body, m);
+  else wsWeapon(body, m);
+  previewMech(m);
+};
+
+function wsParts(body, m) {
+  body.innerHTML = `<p class="muted">Buy a part once, then swap it onto any of your mechs for free.</p>` + D.PART_SLOTS.map(slot => `
+    <h3 style="margin-top:12px">${slot.name}</h3><div class="grid">${Object.entries(D.PARTS[slot.key]).map(([k, p]) => {
+      const owned = save.parts[slot.key].includes(k);
+      const on = m.parts[slot.key] === k;
+      return `<div class="card ${on ? 'sel' : ''}"><h3>${p.name}</h3><p>${p.desc}</p><div class="row">
+        ${on ? '<span class="tag">Fitted</span>' : owned ? `<button data-fit="${slot.key}:${k}">Fit it</button>` : `${price(p.cost, p.salvage)}<button data-buyp="${slot.key}:${k}" ${canPay(p.cost, p.salvage) ? '' : 'disabled'}>Buy and fit</button>`}
+      </div></div>`;
+    }).join('')}</div>`).join('');
+  const fit = (slot, k) => {
+    m.parts[slot] = k;
+    if (slot === 'legs' && k === 'flight') award('flyer');
+    persist(); sfx('ui'); RENDER.workshop();
+  };
+  body.querySelectorAll('[data-fit]').forEach(b => b.onclick = () => { const [s, k] = b.dataset.fit.split(':'); fit(s, k); });
+  body.querySelectorAll('[data-buyp]').forEach(b => b.onclick = () => {
+    const [s, k] = b.dataset.buyp.split(':'), p = D.PARTS[s][k];
+    if (!pay(p.cost, p.salvage)) return;
+    save.parts[s].push(k); toast(`${p.name} unlocked for all your mechs!`); fit(s, k);
+  });
+}
+
+function wsPaint(body, m) {
+  body.innerHTML = `<p><label>Mech name<br><input id="pName" maxlength="16" value="${esc(m.name)}"></label> <button id="pNameOk">Save name</button></p>
+    <h3>Paint jobs</h3><p class="muted">Paint is always free. Try as many as you like.</p>
+    <div class="swatches">${D.PAINTS.map((p, i) => `<button class="sw" data-paint="${i}"><span><b style="background:${p.body}"></b><b style="background:${p.trim}"></b><b style="background:${p.visor}"></b></span>${esc(p.name)}</button>`).join('')}</div>
+    <h3 style="margin-top:14px">Mix your own</h3>
+    <div class="toolset" style="align-items:center">
+      <label>Body <input type="color" id="cBody" value="${m.paint.body}"></label>
+      <label>Stripes <input type="color" id="cTrim" value="${m.paint.trim}"></label>
+      <label>Visor <input type="color" id="cVisor" value="${m.paint.visor}"></label>
+    </div>`;
+  const done = () => { award('designer'); persist(); previewMech(m); };
+  $('pNameOk').onclick = () => { m.name = ($('pName').value.trim() || D.CHASSIS[m.chassis].name).slice(0, 16); done(); RENDER.workshop(); };
+  body.querySelectorAll('[data-paint]').forEach(b => b.onclick = () => { m.paint = Object.assign({}, D.PAINTS[+b.dataset.paint]); sfx('ui'); done(); RENDER.workshop(); });
+  for (const [id, key] of [['cBody', 'body'], ['cTrim', 'trim'], ['cVisor', 'visor']]) {
+    $(id).oninput = () => { m.paint = Object.assign({}, m.paint, { [key]: $(id).value, name: 'Custom' }); done(); };
+  }
+}
+
+function wsUpgrades(body, m) {
+  const st = D.mechStats(m);
+  const rows = [['armour', 'Armour', 'More health before your mech powers down.'], ['shield', 'Shields', 'A force field that soaks up hits and refills.'], ['weapon', 'Weapon power', 'Every shot hits harder.']];
+  body.innerHTML = `<p>Armour ${st.hp} · Shields ${st.shield} · Speed ${st.speed.toFixed(1)} · Damage ×${st.dmgMult.toFixed(2)}</p>` + rows.map(([k, n, d]) => {
+    const lvl = m.up[k], cost = D.statUpCost(m, k);
+    return `<div class="stat"><b>${n}</b><div><div class="pips">${Array.from({ length: D.MAX_STAT_UP }, (_, i) => `<i class="${i < lvl ? 'on' : ''}"></i>`).join('')}</div><span class="muted" style="font-size:13px">${d}</span></div>
+      ${lvl >= D.MAX_STAT_UP ? '<span class="tag">Max</span>' : `<button data-up="${k}" ${canPay(cost) ? '' : 'disabled'}>+ ${fmt(cost)}</button>`}</div>`;
+  }).join('') + `<p class="note">Legs and arms are changed with parts: Walker to Runner to Hover to Flight, and Single gun to Twin guns to Arm cannons to Shoulder array.</p>`;
+  body.querySelectorAll('[data-up]').forEach(b => b.onclick = () => {
+    const k = b.dataset.up;
+    if (!pay(D.statUpCost(m, k))) return;
+    m.up[k]++; persist(); RENDER.workshop();
+  });
+}
+
+function wsWeapon(body, m) {
+  const w = D.WEAPONS[m.weapon];
+  const avail = Object.keys(D.WEAPONS).filter(k => (save.armoury[k] || 0) > 0 && k !== m.weapon);
+  body.innerHTML = `<div class="card sel"><h3>${w.name}${w.fused ? ' <span class="tag t">Fused</span>' : ''}</h3><p>${w.desc}</p><p>Damage ${w.dmg}${w.multi ? ' ×' + w.multi : ''} · Range ${w.range}</p></div>
+    <h3 style="margin-top:12px">Swap with a weapon from your armoury</h3>
+    <div class="grid">${avail.map(k => `<div class="card"><h3>${D.WEAPONS[k].name}</h3><p>${D.WEAPONS[k].desc}</p><div class="row"><span class="muted">×${save.armoury[k]}</span><button data-eq="${k}">Fit it</button></div></div>`).join('') || '<p class="muted">Your armoury is empty. Buy weapons in the Hangar shop, or fuse new ones in the Fusion Lab.</p>'}</div>`;
+  body.querySelectorAll('[data-eq]').forEach(b => b.onclick = () => {
+    const k = b.dataset.eq;
+    save.armoury[m.weapon] = (save.armoury[m.weapon] || 0) + 1;
+    save.armoury[k]--;
+    m.weapon = k; persist(); sfx('ui'); RENDER.workshop();
+  });
+}
+
+// ----- Rank and medals -----
+RENDER.medals = () => {
+  const el = $('medals');
+  const r = D.rankFor(save.level);
+  const need = D.xpForLevel(save.level);
+  const lg = save.league;
+  el.innerHTML = `${topbar('Rank and medals')}<div class="side" style="left:calc(16px + var(--sal));width:auto;right:calc(16px + var(--sar))">
+    <div class="card"><h3>${rankBadge(save.level)} ${esc(save.pilot)}</h3>
+      <p>Pilot level ${save.level}. ${r.next ? `Next rank, ${r.next.name}, at level ${r.next.level}.` : 'Top rank reached!'}</p>
+      <div class="bar"><i style="width:${Math.min(100, save.xp / need * 100)}%;background:var(--gold)"></i></div><p class="muted">${fmt(save.xp)} of ${fmt(need)} XP to the next level</p>
+      <p>League: <b style="color:${D.LEAGUES[lg.tier].color}">${D.LEAGUES[lg.tier].name}</b>, season ${lg.season}</p>
+      <p class="muted">Battles won ${save.stats.wins} · Blocks knocked down ${fmt(save.stats.blocks)} · Boss Titans beaten ${save.stats.bosses} · Salvage found ${save.stats.salvage}</p></div>
+    <h3 style="margin:14px 0 8px">Ranks</h3><div class="toolset">${D.RANKS.map(x => `<span class="chip" style="${save.level >= x.level ? 'border-color:var(--gold)' : 'opacity:.5'}">${x.name} (level ${x.level})</span>`).join('')}</div>
+    <h3 style="margin:14px 0 8px">Medals</h3><div class="grid">${D.MEDALS.map(md => {
+      const got = save.medals[md.id];
+      return `<div class="card ${got ? 'sel' : ''}" style="${got ? '' : 'opacity:.55'}"><h3>${got ? '★ ' : ''}${md.name}</h3><p>${md.desc}</p></div>`;
+    }).join('')}</div></div>`;
+  bindGo(el);
+};
+
+function award(id) {
+  if (save.medals[id]) return false;
+  save.medals[id] = Date.now();
+  const md = D.MEDALS.find(x => x.id === id);
+  if (md) { toast(`Medal: ${md.name}!`); sfx('medal'); }
+  return true;
+}
+
+function checkMedals() {
+  const s = save.stats, out = [];
+  const rules = [
+    ['first_win', s.wins >= 1], ['wrecker', s.blocks >= 100], ['smasher', s.blocks >= 1000], ['boss1', s.bosses >= 1],
+    ['champion', D.WORLDS.every(w => save.progress[w.id].boss)], ['skyhammer', s.strikes >= 1], ['scrapper', s.salvage >= 25],
+    ['builder', s.customPlays >= 1], ['ace', save.level >= 5],
+  ];
+  for (const [id, ok] of rules) if (ok && award(id)) out.push(id);
+  return out;
+}
+
+// ----- Map Maker -----
+const mk = { map: null, tool: 'build', h: 3, enemy: 'Medium', down: false, cell: 10 };
+const ENEMY_TYPES = { Light: 'sprocket', Medium: 'bulwark', Heavy: 'hammerhead', Titan: 'skybreaker', Boss: 'skybreaker' };
+RENDER.maker = () => {
+  const el = $('maker');
+  if (!mk.map) mk.map = D.emptyMap('ember');
+  const m = mk.map;
+  const tool = (k, n) => `<button data-tool="${k}" class="${mk.tool === k ? 'on' : ''}">${n}</button>`;
+  el.innerHTML = `${topbar('Map Maker')}<div class="maker">
+    <div class="board"><canvas id="makerCanvas"></canvas></div>
+    <div class="tools">
+      <label>Map name<br><input id="mkName" maxlength="20" value="${esc(m.name)}"></label>
+      <div><b>World</b><div class="toolset">${Object.entries(D.THEMES).map(([k, t]) => `<button data-theme="${k}" class="${m.theme === k ? 'on' : ''}">${t.name}</button>`).join('')}</div></div>
+      <div><b>Draw</b><div class="toolset">${tool('build', 'Building')}${tool('lava', 'Lava')}${tool('ice', 'Ice')}${tool('erase', 'Eraser')}${tool('enemy', 'Enemy')}${tool('start', 'Your start')}</div></div>
+      <div id="mkOpt"></div>
+      <div class="toolset"><button class="go" id="mkPlay">Play this map</button><button id="mkRandom">Random city</button><button class="ghost" id="mkClear">Clear</button></div>
+      <div><b>Save slots</b><div class="toolset">${[0, 1, 2].map(i => `<button data-save="${i}">Save ${i + 1}</button><button class="ghost" data-load="${i}" ${save.maps[i] ? '' : 'disabled'}>Load ${i + 1}${save.maps[i] ? ': ' + esc(save.maps[i].name) : ''}</button>`).join('')}</div></div>
+      <p class="note">Drag to draw. Tap a building again to make it taller with the height you picked. Storms only happen on Voltspire.</p>
+    </div></div>`;
+  bindGo(el);
+  const opt = $('mkOpt');
+  if (mk.tool === 'build') opt.innerHTML = `<b>Height</b><div class="toolset">${[1, 2, 3, 4, 5, 6, 7, 8].map(h => `<button data-h="${h}" class="${mk.h === h ? 'on' : ''}">${h}</button>`).join('')}</div>`;
+  else if (mk.tool === 'enemy') opt.innerHTML = `<b>Enemy type</b><div class="toolset">${Object.keys(ENEMY_TYPES).map(k => `<button data-et="${k}" class="${mk.enemy === k ? 'on' : ''}">${k}</button>`).join('')}</div><p class="note">Tap an enemy again to remove it. One Boss per map.</p>`;
+  opt.querySelectorAll('[data-h]').forEach(b => b.onclick = () => { mk.h = +b.dataset.h; RENDER.maker(); });
+  opt.querySelectorAll('[data-et]').forEach(b => b.onclick = () => { mk.enemy = b.dataset.et; RENDER.maker(); });
+  el.querySelectorAll('[data-tool]').forEach(b => b.onclick = () => { mk.tool = b.dataset.tool; sfx('ui'); RENDER.maker(); });
+  el.querySelectorAll('[data-theme]').forEach(b => b.onclick = () => { m.theme = b.dataset.theme; RENDER.maker(); });
+  $('mkName').oninput = () => { m.name = $('mkName').value.slice(0, 20); };
+  $('mkClear').onclick = () => { const t = m.theme; mk.map = D.emptyMap(t); RENDER.maker(); };
+  $('mkRandom').onclick = () => {
+    const t = m.theme, w = D.THEMES[t];
+    const r = D.randomMap(w, (Math.random() * 1e9) | 0, 'battle');
+    r.name = m.name; r.theme = t;
+    r.enemies = D.missionEnemies(0, 'battle', 0).map((e, n) => ({ i: 6 + n * 6, j: 3, type: e.chassis === 'sprocket' ? 'Light' : 'Medium' }));
+    mk.map = r; RENDER.maker();
+  };
+  el.querySelectorAll('[data-save]').forEach(b => b.onclick = () => { save.maps[+b.dataset.save] = JSON.parse(JSON.stringify(m)); persist(); toast(`Saved to slot ${+b.dataset.save + 1}.`); RENDER.maker(); });
+  el.querySelectorAll('[data-load]').forEach(b => b.onclick = () => { const s = save.maps[+b.dataset.load]; if (s) { mk.map = JSON.parse(JSON.stringify(s)); RENDER.maker(); } });
+  $('mkPlay').onclick = () => {
+    if (!m.enemies.length) { toast('Add at least one enemy first.'); return; }
+    launch(makeCustomMission(m), 'maker');
+  };
+  setupMakerCanvas();
+};
+
+function setupMakerCanvas() {
+  const cv = $('makerCanvas');
+  const box = cv.parentElement.getBoundingClientRect();
+  const size = Math.max(200, Math.floor(Math.min(box.width || 400, box.height || 400)));
+  mk.cell = Math.max(4, Math.floor(size / D.GRID));
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  cv.width = mk.cell * D.GRID * dpr; cv.height = mk.cell * D.GRID * dpr;
+  cv.style.width = cv.style.height = mk.cell * D.GRID + 'px';
+  const at = (e) => { const r = cv.getBoundingClientRect(); return [Math.floor((e.clientX - r.left) / r.width * D.GRID), Math.floor((e.clientY - r.top) / r.height * D.GRID)]; };
+  cv.onpointerdown = (e) => { mk.down = true; cv.setPointerCapture?.(e.pointerId); paintCell(...at(e), true); };
+  cv.onpointermove = (e) => { if (mk.down) paintCell(...at(e), false); };
+  cv.onpointerup = cv.onpointercancel = () => { mk.down = false; };
+  drawMaker();
+}
+
+function paintCell(i, j, first) {
+  const m = mk.map;
+  if (i < 0 || j < 0 || i >= D.GRID || j >= D.GRID) return;
+  const k = j * D.GRID + i;
+  const t = mk.tool;
+  if (t === 'build') { if (!(m.start.i === i && m.start.j === j)) { m.h[k] = first && m.h[k] === mk.h ? Math.min(D.MAX_H, m.h[k] + 1) : mk.h; m.g[k] = 0; } }
+  else if (t === 'lava') { m.g[k] = 1; m.h[k] = 0; }
+  else if (t === 'ice') { m.g[k] = 2; m.h[k] = 0; }
+  else if (t === 'erase') { m.g[k] = 0; m.h[k] = 0; m.enemies = m.enemies.filter(e => e.i !== i || e.j !== j); }
+  else if (t === 'enemy' && first) {
+    const at = m.enemies.findIndex(e => e.i === i && e.j === j);
+    if (at >= 0) m.enemies.splice(at, 1);
+    else if (m.enemies.length >= 20) toast('That is the most enemies a map can have.');
+    else {
+      if (mk.enemy === 'Boss') m.enemies = m.enemies.filter(e => e.type !== 'Boss');
+      m.enemies.push({ i, j, type: mk.enemy }); m.h[k] = 0;
+    }
+  } else if (t === 'start' && first) { m.start = { i, j }; m.h[k] = 0; }
+  drawMaker();
+}
+
+function drawMaker() {
+  const cv = $('makerCanvas');
+  if (!cv) return;
+  const g = cv.getContext && cv.getContext('2d');
+  if (!g) return;
+  const m = mk.map, th = D.THEMES[m.theme];
+  const s = cv.width / D.GRID;
+  g.fillStyle = '#' + th.ground.toString(16).padStart(6, '0'); g.fillRect(0, 0, cv.width, cv.height);
+  for (let j = 0; j < D.GRID; j++) for (let i = 0; i < D.GRID; i++) {
+    const k = j * D.GRID + i;
+    if (m.g[k] === 1) { g.fillStyle = '#ff5a10'; g.fillRect(i * s, j * s, s, s); }
+    if (m.g[k] === 2) { g.fillStyle = '#bfe8ff'; g.fillRect(i * s, j * s, s, s); }
+    if (m.h[k] > 0) {
+      const l = 30 + m.h[k] * 7;
+      g.fillStyle = `hsl(220 12% ${l}%)`; g.fillRect(i * s + 0.5, j * s + 0.5, s - 1, s - 1);
+      if (s >= 12) { g.fillStyle = '#0b1020'; g.font = `bold ${Math.floor(s * 0.6)}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(m.h[k], i * s + s / 2, j * s + s / 2 + 1); }
+    }
+  }
+  g.strokeStyle = 'rgba(0,0,0,.15)'; g.lineWidth = 1;
+  for (let n = 0; n <= D.GRID; n++) { g.beginPath(); g.moveTo(n * s, 0); g.lineTo(n * s, cv.height); g.moveTo(0, n * s); g.lineTo(cv.width, n * s); g.stroke(); }
+  for (const e of m.enemies) {
+    g.fillStyle = e.type === 'Boss' ? '#ff3bd4' : '#ff3b30';
+    g.beginPath(); g.arc(e.i * s + s / 2, e.j * s + s / 2, s * (e.type === 'Titan' || e.type === 'Boss' ? 0.9 : 0.45), 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#fff'; g.font = `bold ${Math.floor(s * 0.55)}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(e.type[0], e.i * s + s / 2, e.j * s + s / 2 + 1);
+  }
+  g.fillStyle = '#5fe08a'; g.fillRect(m.start.i * s - s * 0.2, m.start.j * s - s * 0.2, s * 1.4, s * 1.4);
+  g.fillStyle = '#06202a'; g.font = `bold ${Math.floor(s * 0.6)}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('You', m.start.i * s + s / 2, m.start.j * s + s / 2 + 1);
+}
+
+function makeCustomMission(m) {
+  const map = JSON.parse(JSON.stringify(m));
+  const world = D.THEMES[map.theme] || D.THEMES.moon;
+  const lvl = Math.min(4, Math.floor(save.level / 3));
+  const weapons = ['blaster', 'rocket', 'frost', 'flamer', 'shock', 'mortar'];
+  const enemies = map.enemies.map((e, n) => ({ i: e.i, j: e.j, chassis: ENEMY_TYPES[e.type] || 'bulwark', weapon: weapons[n % weapons.length], lvl, boss: e.type === 'Boss' }));
+  const hasBoss = enemies.some(e => e.boss);
+  return { kind: 'custom', world, worldIndex: 0, map, enemies, enemyDmg: 0.55,
+    boss: hasBoss ? { name: (world.boss && world.boss.name) || 'Mega Boss', hp: 2800, color: world.boss ? world.boss.color : 0xff3bd4 } : null,
+    title: map.name || 'My map' };
+}
+
+// ---------------- Battles ----------------
+function launch(mission, from) {
+  if (!save.squad.length) { toast('Add a mech to your squad first.'); show('hangar'); return; }
+  ensureAudio();
+  closeDialog();
+  battleFrom = from;
+  if (battle) battle.dispose();
+  battle = new Battle(mission, save, { sfx, toast });
+  battle.assistAngle = input.touch ? 0.2 : 0.12;
+  paused = false; resultShown = false;
+  for (const s of SCREENS) $(s).classList.remove('on');
+  $('hud').classList.add('on');
+  $('keys').style.display = input.touch ? 'none' : '';
+  $('skillName').textContent = D.CLANS[save.clan || 'thornroot'].skill;
+  buildSquadBar();
+  toast(mission.title);
+  resize();
+}
+
+function buildSquadBar() {
+  const bar = $('squadBar');
+  const allies = battle.allies();
+  bar.innerHTML = allies.map((m, i) => `<button data-sw="${i}">${esc(m.name)}<i></i></button>`).join('');
+  bar.querySelectorAll('[data-sw]').forEach(b => b.onclick = () => battle?.swap(+b.dataset.sw));
+}
+
+function pauseMenu() {
+  if (!battle || battle.state !== 'play') return;
+  paused = true;
+  dialog(`<h2>Paused</h2><p>${esc(battle.mission.title)}</p><div class="btns"><button class="go" id="pRes">Keep fighting</button><button id="pQuit">Leave the battle</button></div>
+    <p class="note">If you leave, you keep the cash and salvage your drone already collected.</p>`, () => {
+    $('pRes').onclick = () => { paused = false; closeDialog(); };
+    $('pQuit').onclick = () => { battle.finish(false); battle.endTimer = 99; paused = false; closeDialog(); };
+  });
+}
+
+function applyResult(b) {
+  const won = b.state === 'won';
+  const mi = b.mission, t = b.tally;
+  const wi = mi.worldIndex || 0;
+  const before = { level: save.level, rank: D.rankFor(save.level).name, tier: save.league.tier };
+  let bonus = 0;
+  if (mi.kind === 'battle') { const done = save.progress[mi.world.id].battle; bonus = won ? (done ? 150 + 100 * wi : 300 + 150 * wi) : 0; }
+  else if (mi.kind === 'boss') { const done = save.progress[mi.world.id].boss; bonus = won ? (done ? 400 + 150 * wi : 800 + 300 * wi) : 0; }
+  else if (mi.kind === 'league') bonus = won ? 300 + 150 * save.league.tier : 60;
+  else bonus = won ? 150 : 0;
+  const xp = (won ? 80 : 30) + t.kills * 12 + (t.bossDown ? 150 : 0) + Math.floor(t.blocks / 10);
+  save.credits += t.credits + bonus;
+  save.salvage += t.salvage;
+  save.xp += xp;
+  const s = save.stats;
+  s.battles++; s.blocks += t.blocks; s.salvage += t.salvage; s.strikes += t.strikes;
+  if (won) s.wins++;
+  if (mi.kind === 'custom') s.customPlays++;
+  if (won && t.lost === 0) award('flawless');
+  if (mi.kind === 'battle' || mi.kind === 'boss') {
+    const pr = save.progress[mi.world.id];
+    if (won) { pr.replays = (pr.replays || 0) + 1; if (mi.kind === 'battle') pr.battle = true; else { if (!pr.boss) s.bosses++; pr.boss = true; } }
+  }
+  // Level ups.
+  const levelMsgs = [];
+  while (save.xp >= D.xpForLevel(save.level)) {
+    save.xp -= D.xpForLevel(save.level);
+    save.level++;
+    const prize = 100 + 50 * save.level;
+    save.credits += prize; save.salvage += 1;
+    levelMsgs.push(`Level ${save.level}! Bonus ${fmt(prize)} cash and 1 salvage.`);
+  }
+  const rankNow = D.rankFor(save.level).name;
+  if (rankNow !== before.rank) levelMsgs.push(`Promoted to ${rankNow}!`);
+  // League.
+  let leagueMsg = '';
+  if (mi.kind === 'league') {
+    const lg = save.league;
+    const place = D.playLeagueRound(lg, won, won && t.lost === 0);
+    leagueMsg = `You are ${ordinal(place)} in the ${D.LEAGUES[lg.tier].name} League.`;
+    if (lg.done) {
+      const L = D.LEAGUES[lg.tier];
+      const prize = Math.round(L.prize * [1, 0.7, 0.5, 0.4, 0.3, 0.3, 0.3, 0.3][place - 1]);
+      save.credits += prize;
+      let next = lg.tier;
+      if (place <= 2 && lg.tier < D.LEAGUES.length - 1) { next = lg.tier + 1; award('promoted'); if (next === D.LEAGUES.length - 1) award('comet'); }
+      leagueMsg = `Season over! You finished ${ordinal(place)} and won ${fmt(prize)} cash. ` +
+        (next > lg.tier ? `You move up to the ${D.LEAGUES[next].name} League!` : place === 1 ? 'Champion of the Comet League!' : `Next season you play in the ${D.LEAGUES[next].name} League again. Finish in the top 2 to move up.`);
+      save.league = D.newLeague(next, lg.season + 1);
+    }
+  }
+  const medals = checkMedals();
+  persist();
+  return { won, bonus, xp, levelMsgs, leagueMsg, medals };
+}
+function ordinal(n) { return n + (n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th'); }
+
+function showResults() {
+  resultShown = true;
+  const b = battle;
+  const r = applyResult(b);
+  const t = b.tally;
+  dialog(`<h2 style="color:${r.won ? 'var(--good)' : 'var(--bad)'}">${r.won ? 'Victory!' : 'Your squad pulled back'}</h2>
+    <p>${r.won ? (t.bossDown ? 'You beat the Boss Titan!' : 'Every enemy mech is down.') : 'The tow crew brought your mechs home. Upgrade in the Workshop and try again.'}</p>
+    <div class="reward">
+      <div><b>${fmt(t.credits + r.bonus)}</b>cash</div><div><b>${t.salvage}</b>salvage</div><div><b>${r.xp}</b>XP</div>
+      <div><b>${t.kills}</b>enemies beaten</div><div><b>${fmt(t.blocks)}</b>blocks knocked down</div>
+    </div>
+    ${r.levelMsgs.map(m => `<p><b>${esc(m)}</b></p>`).join('')}
+    ${r.leagueMsg ? `<p><b>${esc(r.leagueMsg)}</b></p>` : ''}
+    ${r.medals.length ? `<p>New medals: ${r.medals.map(id => esc(D.MEDALS.find(m => m.id === id)?.name)).join(', ')}</p>` : ''}
+    <div class="btns"><button class="go" id="rOk">Continue</button><button class="ghost" id="rWork">Mech Workshop</button></div>`, () => {
+    const leave = (to) => { closeDialog(); $('hud').classList.remove('on'); battle.dispose(); battle = null; show(to); };
+    $('rOk').onclick = () => leave(battleFrom);
+    $('rWork').onclick = () => leave('workshop');
+  });
+}
+
+// ---------------- Controls ----------------
+function setupControls() {
+  const layer = $('touch');
+  const stick = $('stick'), knob = stick.firstElementChild;
+  const ptrs = new Map();
+  layer.addEventListener('pointerdown', (e) => {
+    ensureAudio();
+    if (e.pointerType === 'touch' || e.pointerType === 'pen') {
+      if (!input.touch) { input.touch = true; input.autoFire = true; if (battle) battle.assistAngle = 0.2; $('keys').style.display = 'none'; }
+      if (e.clientX < window.innerWidth * 0.42 && ![...ptrs.values()].some(p => p.kind === 'stick')) {
+        ptrs.set(e.pointerId, { kind: 'stick', ox: e.clientX, oy: e.clientY });
+        stick.style.display = 'block'; stick.style.left = e.clientX + 'px'; stick.style.top = e.clientY + 'px';
+        knob.style.transform = '';
+      } else ptrs.set(e.pointerId, { kind: 'look', x: e.clientX, y: e.clientY });
+    } else {
+      ptrs.set(e.pointerId, { kind: 'look', x: e.clientX, y: e.clientY, mouse: true });
+      if (e.button === 0) input.fire = true;
+      try { if (!document.pointerLockElement) layer.requestPointerLock?.()?.catch?.(() => {}); } catch (err) { /* not allowed here */ }
+    }
+    layer.setPointerCapture?.(e.pointerId);
+  });
+  layer.addEventListener('pointermove', (e) => {
+    if (document.pointerLockElement === layer && e.pointerType === 'mouse') { input.lookDX += e.movementX; input.lookDY += e.movementY; return; }
+    const p = ptrs.get(e.pointerId);
+    if (!p) return;
+    if (p.kind === 'stick') {
+      let dx = e.clientX - p.ox, dy = e.clientY - p.oy;
+      const len = Math.hypot(dx, dy), max = 50;
+      if (len > max) { dx = dx / len * max; dy = dy / len * max; }
+      knob.style.transform = `translate(${dx}px,${dy}px)`;
+      input.moveX = dx / max; input.moveY = -dy / max;
+    } else {
+      input.lookDX += e.clientX - p.x; input.lookDY += e.clientY - p.y;
+      p.x = e.clientX; p.y = e.clientY;
+    }
+  });
+  const up = (e) => {
+    const p = ptrs.get(e.pointerId);
+    if (p?.kind === 'stick') { input.moveX = input.moveY = 0; stick.style.display = 'none'; }
+    if (p?.mouse || e.pointerType === 'mouse') input.fire = false;
+    ptrs.delete(e.pointerId);
+  };
+  layer.addEventListener('pointerup', up);
+  layer.addEventListener('pointercancel', up);
+  const hold = (id, on, off) => {
+    const b = $(id);
+    b.addEventListener('pointerdown', (e) => { e.preventDefault(); ensureAudio(); on(); });
+    for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(ev, () => off?.());
+  };
+  hold('fireBtn', () => { input.fire = true; }, () => { input.fire = false; });
+  hold('skillBtn', () => { input.skill = true; });
+  hold('strikeBtn', () => { input.strike = true; });
+  $('pauseBtn').onclick = pauseMenu;
+  window.addEventListener('keydown', (e) => {
+    if (!battle) return;
+    const k = e.key.toLowerCase();
+    keys.add(k);
+    if (k === ' ') { input.fire = true; e.preventDefault(); }
+    if (k === 'e') input.skill = true;
+    if (k === 'f') input.strike = true;
+    if (k === 'r' || k === 'tab') { input.swap = true; e.preventDefault(); }
+    if (k === 'escape' || k === 'p') { if (paused) { paused = false; closeDialog(); } else pauseMenu(); }
+  });
+  window.addEventListener('keyup', (e) => {
+    const k = e.key.toLowerCase();
+    keys.delete(k);
+    if (k === ' ') input.fire = false;
+  });
+  window.addEventListener('blur', () => { keys.clear(); input.fire = false; });
+}
+
+function keyboardMove() {
+  if (input.touch && !keys.size) return;
+  const has = k => keys.has(k);
+  const x = (has('d') ? 1 : 0) - (has('a') ? 1 : 0);
+  const y = (has('w') || has('arrowup') ? 1 : 0) - (has('s') || has('arrowdown') ? 1 : 0);
+  if (keys.size || !input.touch) { input.moveX = x; input.moveY = y; }
+  input.turn = (has('arrowright') ? 1 : 0) - (has('arrowleft') ? 1 : 0);
+}
+
+// ---------------- HUD ----------------
+let hudTick = 0;
+function updateHud(dt) {
+  const h = battle.hud();
+  $('hpFill').style.width = Math.max(0, h.hp / h.maxHp * 100) + '%';
+  $('shFill').style.width = (h.maxShield ? h.shield / h.maxShield * 100 : 0) + '%';
+  $('cross').classList.toggle('lock', h.lock);
+  $('hurt').style.opacity = Math.min(1, h.hurt * 2.5);
+  const sb = $('strikeBtn'), kb = $('skillBtn');
+  sb.classList.toggle('ready', h.strike >= 100);
+  kb.classList.toggle('ready', h.skillCd <= 0);
+  sb.style.background = h.strike >= 100 ? '' : `conic-gradient(rgba(255,59,48,.75) ${h.strike * 3.6}deg, rgba(12,18,36,.9) 0)`;
+  kb.style.background = h.skillCd <= 0 ? 'rgba(63,174,90,.8)' : `conic-gradient(rgba(63,174,90,.6) ${(1 - h.skillCd / h.skillMax) * 360}deg, rgba(12,18,36,.9) 0)`;
+  hudTick -= dt;
+  if (hudTick <= 0) {
+    hudTick = 0.12;
+    $('meName').textContent = h.name + (h.frozen ? ' (frozen!)' : '');
+    $('enemyCount').textContent = h.enemies ? `Enemies left: ${h.enemies}` : 'All enemies down!';
+    $('strikePct').textContent = h.strike >= 100 ? 'Ready!' : Math.floor(h.strike) + '%';
+    $('hudCash').textContent = fmt(h.credits);
+    $('hudSalv').textContent = h.salvage;
+    const bb = $('bossBar');
+    if (h.boss) { bb.style.display = 'block'; $('bossName').textContent = h.boss.name; $('bossFill').style.width = Math.max(0, h.boss.hp / h.boss.max * 100) + '%'; }
+    else bb.style.display = 'none';
+    const btns = $('squadBar').children;
+    h.squad.forEach((m, i) => { const b = btns[i]; if (!b) return; b.classList.toggle('on', m.active); b.classList.toggle('dead', !m.alive); b.lastElementChild.style.width = Math.max(0, m.frac * 100) + '%'; });
+    drawRadar();
+  }
+}
+
+function drawRadar() {
+  const cv = $('radar');
+  const g = cv.getContext && cv.getContext('2d');
+  if (!g) return;
+  const r = battle.radar();
+  const W = cv.width, c = W / 2, scale = c / 90;
+  g.clearRect(0, 0, W, W);
+  g.strokeStyle = 'rgba(95,225,255,.25)'; g.lineWidth = 2;
+  g.beginPath(); g.arc(c, c, c * 0.5, 0, Math.PI * 2); g.stroke();
+  const cos = Math.cos(r.yaw), sin = Math.sin(r.yaw);
+  const pt = (x, z) => { const rx = x * cos - z * sin, rz = x * sin + z * cos; return [c + rx * scale, c + rz * scale]; };
+  for (const l of r.loot) { const [x, y] = pt(l.x, l.z); if (Math.hypot(x - c, y - c) > c - 4) continue; g.fillStyle = l.type === 'cash' ? '#ffd23f' : '#3fe0c0'; g.fillRect(x - 2, y - 2, 4, 4); }
+  for (const b of r.blips) {
+    if (b.cloak && b.team === 1) continue;
+    let [x, y] = pt(b.x, b.z);
+    const d = Math.hypot(x - c, y - c);
+    if (d > c - 6) { x = c + (x - c) / d * (c - 6); y = c + (y - c) / d * (c - 6); }
+    g.fillStyle = b.me ? '#ffffff' : b.team ? (b.boss ? '#ff3bd4' : '#ff4a3a') : '#5fe08a';
+    g.beginPath(); g.arc(x, y, b.me ? 6 : b.boss ? 9 : 5, 0, Math.PI * 2); g.fill();
+  }
+  g.fillStyle = 'rgba(255,255,255,.7)'; g.beginPath(); g.moveTo(c, c - 14); g.lineTo(c - 6, c - 4); g.lineTo(c + 6, c - 4); g.fill();
+}
+
+// ---------------- Main loop ----------------
+let last = 0;
+function frame(t) {
+  const dt = Math.min(0.05, (t - last) / 1000 || 0.016);
+  last = t;
+  step(dt);
+  requestAnimationFrame(frame);
+}
+function step(dt) {
+  if (battle) {
+    keyboardMove();
+    if (!paused) battle.update(dt, input);
+    updateHud(dt);
+    renderer.render(battle.scene, battle.camera);
+    if (battle.state !== 'play' && battle.endTimer > 2.2 && !resultShown) showResults();
+  } else if (preview.mode && preview.scene) {
+    if (preview.mech) preview.mech.root.rotation.y += dt * 0.5;
+    framePreview();
+    renderer.render(preview.scene, preview.camera);
+  }
+}
+
+function resize() {
+  const w = window.innerWidth, h = window.innerHeight;
+  renderer.setSize(w, h, false);
+  if (battle) { battle.camera.aspect = w / h; battle.camera.updateProjectionMatrix(); }
+  if (screen === 'maker' && $('maker').classList.contains('on')) setupMakerCanvas();
+}
+
+// ---------------- Start ----------------
+function makeRenderer() {
+  const canvas = $('view');
+  if (window.__CF_TEST_RENDERER) return window.__CF_TEST_RENDERER(canvas);
+  const r = new THREE.WebGLRenderer({ canvas, antialias: (window.devicePixelRatio || 1) < 2, powerPreference: 'high-performance' });
+  r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+  return r;
+}
+
+function start() {
+  try { renderer = makeRenderer(); }
+  catch (e) { $('loadMsg').textContent = 'This device could not start 3D graphics, so Cometforge cannot run here.'; return; }
+  setupPreview();
+  save = D.loadSave();
+  const first = !save;
+  if (first) { save = D.newSave(); persist(); }
+  setupControls();
+  window.addEventListener('resize', resize);
+  window.addEventListener('pointerdown', ensureAudio, { once: true });
+  resize();
+  show('home');
+  if (!save.clan) clanPicker(true);
+  $('loading').style.display = 'none';
+  if (!window.__CF_NO_LOOP) requestAnimationFrame(frame);
+}
+
+// Hooks for automated tests.
+window.__cf = {
+  get save() { return save; }, set save(s) { save = s; }, get battle() { return battle; }, input, show, launch, makeMission, makeLeagueMission,
+  makeCustomMission, applyResult, step, mk, RENDER, closeDialog, get paused() { return paused; },
+};
+
+start();

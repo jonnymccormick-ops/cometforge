@@ -1,0 +1,35 @@
+# Cometforge
+
+A 3D mech battle game designed by Ben (age 8) and built with Claude.
+
+Lead a clan, pick a squad of five mechs, and battle rival clans across the galaxy on maps where every building can be knocked down.
+
+**Play it at https://jonnymccormick-ops.github.io/cometforge/** (once GitHub Pages is turned on).
+
+## What's in it
+
+- **Galaxy map:** three worlds (Ember Reach, Frostwake Hollow, Voltspire), each ruled by a rival clan with a Boss Titan to beat.
+- **World hazards:** lava pools, slippery ice, snow and lightning storms.
+- **Squad of five:** drive one mech and swap to any other mid-battle. Titans are four times the size and power and take two squad slots.
+- **Clans:** pick one of five clans, each with a secret skill (Vine Repair, Deep Freeze, Chain Lightning, Fire Trail, Cloak).
+- **Mothership strikes:** Satellite Laser and Rocket Rain.
+- **Mech Workshop:** buy parts once and swap them onto any mech. Legs go from Walker to Runner to Hover to Flight; arms go from a single gun to twin guns, arm cannons and a shoulder array. Heads and backpacks too. Paint jobs are always free.
+- **Upgrades:** armour, shields and weapon power for each mech.
+- **Fusion Lab:** fuse two weapons into a new one (seven secret recipes).
+- **Salvage and a companion drone** that collects cash and zaps enemies.
+- **Pilot levels, ranks (Cadet to Star Marshal) and medals.**
+- **Leagues:** Bronze, Silver, Gold, Platinum and Comet. Finish a five-match season in the top two to move up.
+- **Map Maker:** draw your own city, lava and ice, place enemies and bosses, save three maps and play them.
+
+## Controls
+
+- **iPad / touch:** drag on the left to move, drag on the right to look. Your mech fires by itself when the crosshair is on an enemy; hold the fire button to shoot at buildings. Tap a squad button to swap mechs.
+- **Computer:** WASD to move, mouse to look, click or Space to fire, E for your clan skill, F for a Mothership strike, R to swap mechs, Esc to pause.
+
+## Saving
+
+Progress saves in the browser on each device, the same as Fernhaven. Clearing the browser's website data wipes it.
+
+## Files
+
+`index.html` (page, styles and screens), `ui.js` (menus, controls, main loop), `battle.js` (the battle), `models.js` (mech models), `data.js` (all the game numbers). It uses three.js from a CDN, so it needs the internet the first time it loads.
