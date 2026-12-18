@@ -620,7 +620,7 @@ export class Battle {
         if (this.blocks.height(i, j) > 0) {
           if (m.titan) {
             const n = this.blocks.crush(i, j);
-            if (n) { this.hooks.sfx?.('crunch'); this.shake(0.4); }
+            if (n) { this.hooks.sfx?.('crunch'); this.shake(m.isPlayer ? 0.15 : 0.3, m.pos.x, m.pos.z); }
           } else blocked = true;
         }
       }
@@ -732,7 +732,7 @@ export class Battle {
     if (b.stomp <= 0 && d < m.radius + 16) {
       b.stomp = 7;
       this.ringFx(m.pos.x, m.pos.z, 26, 0.7, this.mission.boss.color);
-      this.shake(1.2);
+      this.shake(1, m.pos.x, m.pos.z);
       this.hooks.sfx?.('boom');
       for (const o of this.mechs) if (o.alive && o.team !== m.team && o.pos.distanceTo(m.pos) < m.radius + 18 && o.alt < 4) this.hurt(o, 38 * this.enemyDmg * 1.3, m);
       this.blocks.splash(m.pos.x, 2, m.pos.z, m.radius + 8, 999);
@@ -915,7 +915,7 @@ export class Battle {
       const d = this.centre(o, tmp1).distanceTo(tmp2.set(x, y, z)) - o.radius;
       if (d < r) this.hurt(o, dmg * (1 - Math.max(0, d) / r * 0.6), owner);
     }
-    if (r > 3) { this.hooks.sfx?.('boom'); this.shake(Math.min(0.8, r / 12)); }
+    if (r > 3) { this.hooks.sfx?.('boom'); this.shake(Math.min(0.7, r / 12), x, z); }
   }
 
   hitMech(o, dmg, owner, w) {
@@ -1074,7 +1074,7 @@ export class Battle {
           this.blocks.splash(w.x, 24, w.z, w.r, 60);
           for (const o of this.mechs) if (o.alive && o.team === 1 && Math.hypot(o.pos.x - w.x, o.pos.z - w.z) < w.r + o.radius) this.hurt(o, o.isBoss ? 70 : 55, this.player);
           this.particles.burst(w.x + rand(-4, 4), 1, w.z + rand(-4, 4), 10, 10, 0xffa040, 0.7, 0.7);
-          this.shake(0.5);
+          this.shake(0.35, w.x, w.z);
         }
       }, end: () => { this.scene.remove(beam); this.scene.remove(core); mat.dispose(); } });
       this.hooks.sfx?.('laser');
@@ -1274,11 +1274,15 @@ export class Battle {
       if (f.t >= f.life) { f.end?.(); f.dead = true; }
     }
     this.fx = this.fx.filter(f => !f.dead);
-    this.shakeAmt = Math.max(0, (this.shakeAmt || 0) - dt * 2.5);
+    this.shakeAmt = Math.max(0, (this.shakeAmt || 0) - dt * 3);
     this.hurtFlash = Math.max(0, (this.hurtFlash || 0) - dt);
   }
 
-  shake(n) { this.shakeAmt = Math.min(1.5, (this.shakeAmt || 0) + n); }
+  // Shakes fade with distance, so only nearby blasts rock the camera.
+  shake(n, x, z) {
+    if (x != null && this.player) n *= Math.max(0, 1 - Math.hypot(x - this.player.pos.x, z - this.player.pos.z) / 55);
+    if (n > 0.01) this.shakeAmt = Math.min(1, (this.shakeAmt || 0) + n);
+  }
 
   // ----- Camera and aiming -----
   camDir(out = V()) {
@@ -1290,16 +1294,40 @@ export class Battle {
     const p = this.player;
     const dir = this.camDir(V());
     const sc = p.titan ? p.scale : Math.max(1, p.scale);
-    const target = V().set(p.pos.x, p.alt + p.height * 0.85 + 1.5 * sc, p.pos.z);
-    const dist = 7 + sc * 6;
+    // The camera orbits a smoothed point on the mech, so turning is crisp
+    // but hover bobs, rooftop hops and bumps don't jolt the view.
+    const fy = p.alt + p.height * 0.85 + 1.5 * sc;
+    if (!this.camFocus) this.camFocus = V().set(p.pos.x, fy, p.pos.z);
+    const kxz = 1 - Math.exp(-dt * 16), ky = 1 - Math.exp(-dt * 5);
+    this.camFocus.x += (p.pos.x - this.camFocus.x) * kxz;
+    this.camFocus.z += (p.pos.z - this.camFocus.z) * kxz;
+    this.camFocus.y += (fy - this.camFocus.y) * ky;
+    const fullDist = 7 + sc * 6;
+    this.camFull = this.camFull == null ? fullDist : this.camFull + (fullDist - this.camFull) * (1 - Math.exp(-dt * 4));
     const right = V().set(Math.cos(this.camYaw), 0, -Math.sin(this.camYaw));
-    const want = V().copy(target).addScaledVector(dir, -dist).addScaledVector(right, 1.4 * sc);
-    want.y = Math.max(want.y, 1.5);
-    if (!this.camPos) this.camPos = want.clone();
-    this.camPos.lerp(want, Math.min(1, dt * 10));
+    const off = V().copy(dir).multiplyScalar(-this.camFull).addScaledVector(right, 1.4 * sc);
+    // Keep the camera out of buildings: pull in quickly, ease back out.
+    let room = 1;
+    const pt = V();
+    const bl = this.blocks, solidNear = (q) => bl.solidAt(q.x, q.y, q.z) || bl.solidAt(q.x + 0.9, q.y, q.z) || bl.solidAt(q.x - 0.9, q.y, q.z) || bl.solidAt(q.x, q.y, q.z + 0.9) || bl.solidAt(q.x, q.y, q.z - 0.9) || bl.solidAt(q.x, q.y - 0.6, q.z);
+    for (let t = 0.12; t <= 1.0001; t += 0.04) {
+      pt.copy(this.camFocus).addScaledVector(off, t);
+      if (solidNear(pt)) { room = Math.max(0.1, t - 0.06); break; }
+    }
+    if (this.camRoom == null) this.camRoom = room;
+    this.camRoom += (room - this.camRoom) * (1 - Math.exp(-dt * (room < this.camRoom ? 22 : 3)));
+    if (!this.camPos) this.camPos = V();
+    this.camPos.copy(this.camFocus).addScaledVector(off, this.camRoom);
+    this.camPos.y = Math.max(this.camPos.y, 1.5);
     this.camera.position.copy(this.camPos);
-    if (this.shakeAmt) this.camera.position.add(new THREE.Vector3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).multiplyScalar(this.shakeAmt * 0.6));
-    this.camera.lookAt(tmp1.copy(this.camPos).add(dir));
+    if (this.shakeAmt > 0.01) {
+      // Smooth rumble rather than random jitter; small knocks barely register.
+      const a = this.shakeAmt * this.shakeAmt * 0.3, t = this.time;
+      this.camera.position.x += Math.sin(t * 31) * a;
+      this.camera.position.y += Math.sin(t * 37 + 1.7) * a * 0.7;
+      this.camera.position.z += Math.sin(t * 29 + 3.1) * a;
+    }
+    this.camera.lookAt(tmp1.copy(this.camera.position).add(dir));
     if (this.sky) this.sky.position.copy(this.camera.position);
     if (this.sun) {
       // Snap to whole units so the shadow edges don't shimmer.
@@ -1307,7 +1335,7 @@ export class Battle {
       this.sun.position.set(sx + 60, 120, sz + 40);
       this.sun.target.position.set(sx, 0, sz);
     }
-    this.camDist = dist;
+    this.camDist = this.camFull * this.camRoom;
   }
 
   updateAim() {

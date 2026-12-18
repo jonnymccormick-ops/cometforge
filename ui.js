@@ -917,7 +917,11 @@ function setupControls() {
     layer.setPointerCapture?.(e.pointerId);
   });
   layer.addEventListener('pointermove', (e) => {
-    if (document.pointerLockElement === layer && e.pointerType === 'mouse') { input.lookDX += e.movementX; input.lookDY += e.movementY; return; }
+    if (document.pointerLockElement === layer && e.pointerType === 'mouse') {
+      // Some browsers send a huge jump when the mouse is first locked; ignore those.
+      if (Math.abs(e.movementX) > 250 || Math.abs(e.movementY) > 250) return;
+      input.lookDX += e.movementX; input.lookDY += e.movementY; return;
+    }
     const p = ptrs.get(e.pointerId);
     if (!p) return;
     if (p.kind === 'stick') {
@@ -927,7 +931,8 @@ function setupControls() {
       knob.style.transform = `translate(${dx}px,${dy}px)`;
       input.moveX = dx / max; input.moveY = -dy / max;
     } else {
-      input.lookDX += e.clientX - p.x; input.lookDY += e.clientY - p.y;
+      const dx = e.clientX - p.x, dy = e.clientY - p.y;
+      if (Math.abs(dx) < 250 && Math.abs(dy) < 250) { input.lookDX += dx; input.lookDY += dy; }
       p.x = e.clientX; p.y = e.clientY;
     }
   });
