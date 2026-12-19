@@ -1,4 +1,4 @@
-// Cometforge: the "Full" graphics look.
+// Cyberforge: the "Full" graphics look.
 // Full (the default) uses brushed-metal materials with reflections, bevelled
 // armour plates, thin ink outlines, real shadows, a gradient sky and glow on
 // lasers, visors and explosions. "Fast" is the plain look for older iPads.

@@ -1,4 +1,4 @@
-// Cometforge: small pictures for the menus.
+// Cyberforge: small pictures for the menus.
 // Mechs and mech parts are real 3D snapshots of the model; weapons, strikes,
 // drone modules, upgrades and medals are drawn icons.
 import * as THREE from 'three';

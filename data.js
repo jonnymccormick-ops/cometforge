@@ -1,4 +1,4 @@
-// Cometforge: game data, rules and save file.
+// Cyberforge: game data, rules and save file.
 // Everything here is plain data and small helper functions, so the
 // battle code and the menus can share it.
 

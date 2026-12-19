@@ -1,4 +1,4 @@
-// Cometforge: builds the 3D mechs, drone and pickups out of simple shapes.
+// Cyberforge: builds the 3D mechs, drone and pickups out of simple shapes.
 // Every mech is made from boxes and cylinders, so it stays fast on an iPad.
 import * as THREE from 'three';
 import { CHASSIS, DEFAULT_PARTS, partTier } from './data.js';

@@ -1,4 +1,4 @@
-# Cometforge
+# Cyberforge
 
 A 3D mech battle game designed by Ben (age 8) and built with Claude.
 
@@ -46,7 +46,7 @@ Lead a clan, pick a squad of five mechs, and battle rival clans across the galax
 
 ## Graphics
 
-Cometforge has a sci-fi look: shiny metal mechs with glowing visors, real shadows, glowing lasers and explosions. The Hangar sits in a 3D mech hangar with your squad mates parked in their bays, and the Mech Workshop has robot welding arms, scaffolding, a tool wall and a blueprint screen. If an older iPad stutters, open Settings on the home screen and pick **Fast**. The game also turns the detail down by itself if a battle runs slowly.
+Cyberforge has a sci-fi look: shiny metal mechs with glowing visors, real shadows, glowing lasers and explosions. The Hangar sits in a 3D mech hangar with your squad mates parked in their bays, and the Mech Workshop has robot welding arms, scaffolding, a tool wall and a blueprint screen. If an older iPad stutters, open Settings on the home screen and pick **Fast**. The game also turns the detail down by itself if a battle runs slowly.
 
 ## Saving
 

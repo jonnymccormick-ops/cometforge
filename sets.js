@@ -1,4 +1,4 @@
-// Cometforge: the 3D rooms behind the menus.
+// Cyberforge: the 3D rooms behind the menus.
 // The Hangar is a big mech hangar with a launch door, catwalks, docking
 // five numbered squad bays and a raised Titan bay. The Mech Workshop has robot
 // welding arms, scaffolding, a crane hook, a tool wall and a blueprint screen.

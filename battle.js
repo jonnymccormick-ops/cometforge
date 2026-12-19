@@ -1,4 +1,4 @@
-// Cometforge: one battle. Builds the map, runs the mechs, shots, hazards,
+// Cyberforge: one battle. Builds the map, runs the mechs, shots, hazards,
 // Mothership strikes and pickups, and reports the result when it ends.
 import * as THREE from 'three';
 import { diffOf,

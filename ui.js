@@ -1,4 +1,4 @@
-// Cometforge: menus, Workshop, Hangar, Galaxy, Leagues, Map Maker, controls
+// Cyberforge: menus, Workshop, Hangar, Galaxy, Leagues, Map Maker, controls
 // and the main loop.
 import * as THREE from 'three';
 import * as D from './data.js';
@@ -416,7 +416,7 @@ RENDER.home = () => {
   el.innerHTML = `
     <div class="topbar"><div style="flex:1"></div>${wallet()}</div>
     <div class="title">
-      <div class="big">Cometforge</div>
+      <div class="big">Cyberforge</div>
       <div class="rankline">${rankBadge(save.level)}<b>${esc(save.pilot)}</b><span class="muted">Level ${save.level}</span>
         <span class="chip" style="border-color:${L.color}"><i class="c" style="background:${L.color}"></i>${L.name} League</span></div>
       <div class="bar" style="max-width:360px;height:8px"><i style="width:${Math.min(100, save.xp / need * 100)}%;background:var(--gold)"></i></div>
@@ -1613,7 +1613,7 @@ function watchSpeed(dt) {
 
 function start() {
   try { renderer = makeRenderer(); }
-  catch (e) { $('loadMsg').textContent = 'This device could not start 3D graphics, so Cometforge cannot run here.'; return; }
+  catch (e) { $('loadMsg').textContent = 'This device could not start 3D graphics, so Cyberforge cannot run here.'; return; }
   save = D.loadSave();
   const first = !save;
   if (first) { save = D.newSave(); persist(); }
