@@ -847,7 +847,13 @@ export class Battle {
     const size = m.titan ? 2.2 : 1;
     if (w.kind === 'beam') return this.fireBeam(m, w, from, dir, dmg, size);
     if (w.kind === 'flame') return this.fireFlame(m, w, from, dir, dmg, size);
-    if (w.kind === 'lob') return this.fireLob(m, aimPoint, { dmg, splash: w.splash * (m.titan ? 1.6 : 1), color: w.color, fire: w.fire, chain: w.chain }, from);
+    if (w.kind === 'lob') {
+      for (let k = 0; k < (w.multi || 1); k++) {
+        const at = k ? aimPoint.clone().add(new THREE.Vector3(rand(-6, 6), 0, rand(-6, 6))) : aimPoint;
+        this.fireLob(m, at, { dmg, splash: w.splash * (m.titan ? 1.6 : 1), color: w.color, fire: w.fire, chain: w.chain, freeze: w.freeze }, from);
+      }
+      return;
+    }
     const n = w.multi || 1;
     for (let k = 0; k < n; k++) {
       const d = dir.clone();

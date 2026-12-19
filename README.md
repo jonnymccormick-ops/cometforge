@@ -8,15 +8,20 @@ Lead a clan, pick a squad of five mechs, and battle rival clans across the galax
 
 ## What's in it
 
-- **Galaxy map:** a scrolling map of space with four sectors and twelve worlds. Beat a world's Boss Titan to fly to the next one.
+- **Galaxy map:** a scrolling map of space with eight sectors and twenty-eight worlds. Beat a world's Boss Titan to fly to the next one.
   - **Cinder Reach:** Ember Reach (lava), Frostwake Hollow (ice and snow), Voltspire (lightning).
   - **Verdant Rift:** Mossgarde (toxic swamps), Dunescar (sinking sand and sandstorms), Abyssia (boiling geysers).
   - **Crimson Expanse:** Crystallis (crystal spikes), Gravara (meteors and heavy mud), Scorchfall (lava and flaming meteors).
   - **The Void Frontier:** Nullhaven (endless night and ice), Solara Prime (solar flares), The Rift Core (the final battle).
+  - **Frostfire Nebula:** Cryovault, Cinderdeep, Steamhollow, Aurora Rim.
+  - **Iron Graveyard:** Hulkfield, Forgeworld Kappa, Scrapmoon, The Dead Fleet.
+  - **Starbloom Gardens:** Petalspire, Coralreach, Hollow Canopy, Prismfall.
+  - **The Omega Core:** Halo Station, Eclipse, Zenith Forge, The Omega Core (the final boss).
 - **New clans in each sector:** Bramblekin, Rustmaw, Tidecaller, Prismara, Gravlock, Scorchwing, Nullwarden, Solaris and Voidborn, each with its own skill.
 - **Sector unlocks:** new shop weapons (Thorn Needler, Tide Harpoon, Prism Scatter, Gravity Bomb, Nova Lance, Void Swarm), new fusions, and new Mothership specials (EMP Storm, Orbital Hammer, Solar Sweep).
 - **World hazards:** lava pools, slippery ice, snow and lightning storms.
 - **Missions:** after winning a world's battle, Ben can also play Defend the lander (survive the waves), Escort the convoy, Capture the beacons, and, once its boss is beaten, a Boss rush through that sector's bosses.
+- **Weapons:** 47 in all, with more in the shop as each sector unlocks, and 18 fusion recipes. Tap a mech's weapon in the Hangar to equip or unequip, or tap Equip on a weapon in the shop. The Pulse Blaster is free and always there.
 - **Selling mechs:** each mech card in the Hangar has a Sell button. The scrapyard pays half the mech's price plus some of its upgrades; its weapon goes back into the armoury and bought parts stay unlocked.
 - **Clan allies:** beating a world's boss wins its clan over. Pick one in the Hangar to use its skill as a second skill (Q on a keyboard).
 - **Mech moves:** a jump-jet Dash (Shift) and a Shield bubble that blocks all damage for a few seconds (C).

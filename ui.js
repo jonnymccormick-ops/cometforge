@@ -128,7 +128,7 @@ function startMusic(sector) {
   stopMusic();
   if (!ac || !save?.sound || save.music === false) return;
   try {
-    music.song = SONGS[Math.min(SONGS.length - 1, Math.max(0, sector))];
+    music.song = SONGS[Math.max(0, sector) % SONGS.length];
     music.out = ac.createGain(); music.out.gain.value = 0.55; music.out.connect(ac.destination);
     music.step = 0; music.next = ac.currentTime + 0.15;
     const spb = 60 / music.song.bpm / 4;
@@ -505,22 +505,23 @@ function clanPicker(first) {
 // ----- Galaxy -----
 // ----- Galaxy map -----
 // Planets spread out across sectors of space. Scroll around, tap a planet.
-const GMAP = { w: 2600, h: 1500 };
+const GMAP = { w: 5200, h: 1500 };
+const GX = (x) => x / D.MAP_X * GMAP.w, GY = (y) => y / 100 * GMAP.h;
 function seeded(seed) { return () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646; }
 function galaxySvg(reached) {
   const r = seeded(7), W = GMAP.w, H = GMAP.h;
   let stars = '';
-  for (let k = 0; k < 420; k++) stars += `<circle cx="${(r() * W).toFixed(0)}" cy="${(r() * H).toFixed(0)}" r="${(r() * 1.6 + 0.3).toFixed(1)}" fill="#fff" opacity="${(r() * 0.7 + 0.2).toFixed(2)}"/>`;
+  for (let k = 0; k < 800; k++) stars += `<circle cx="${(r() * W).toFixed(0)}" cy="${(r() * H).toFixed(0)}" r="${(r() * 1.6 + 0.3).toFixed(1)}" fill="#fff" opacity="${(r() * 0.7 + 0.2).toFixed(2)}"/>`;
   const defs = D.SECTORS.map((s, i) => `<radialGradient id="neb${i}"><stop offset="0" stop-color="${s.color}" stop-opacity="${i <= reached ? 0.42 : 0.14}"/><stop offset=".55" stop-color="${s.color}" stop-opacity="${i <= reached ? 0.14 : 0.05}"/><stop offset="1" stop-color="${s.color}" stop-opacity="0"/></radialGradient>`).join('');
   const nebs = D.SECTORS.map((s, i) => {
     const ws = D.WORLDS.filter(w => w.sector === i);
-    const cx = ws.reduce((t, w) => t + w.x, 0) / ws.length / 100 * W, cy = ws.reduce((t, w) => t + w.y, 0) / ws.length / 100 * H;
-    return `<ellipse cx="${cx}" cy="${cy}" rx="${W * 0.2}" ry="${H * 0.26}" fill="url(#neb${i})"/><ellipse cx="${cx + 60}" cy="${cy - 40}" rx="${W * 0.11}" ry="${H * 0.14}" fill="url(#neb${i})"/>`;
+    const cx = GX(ws.reduce((t, w) => t + w.x, 0) / ws.length), cy = GY(ws.reduce((t, w) => t + w.y, 0) / ws.length);
+    return `<ellipse cx="${cx}" cy="${cy}" rx="${W * 0.1}" ry="${H * 0.28}" fill="url(#neb${i})"/><ellipse cx="${cx + 60}" cy="${cy - 40}" rx="${W * 0.055}" ry="${H * 0.15}" fill="url(#neb${i})"/>`;
   }).join('');
   let lanes = '';
   for (let i = 1; i < D.WORLDS.length; i++) {
     const a = D.WORLDS[i - 1], b = D.WORLDS[i], open = D.worldUnlocked(save, i);
-    const ax = a.x / 100 * W, ay = a.y / 100 * H, bx = b.x / 100 * W, by = b.y / 100 * H;
+    const ax = GX(a.x), ay = GY(a.y), bx = GX(b.x), by = GY(b.y);
     const mx = (ax + bx) / 2 + (by - ay) * 0.18, my = (ay + by) / 2 - (bx - ax) * 0.18;
     lanes += `<path d="M${ax} ${ay} Q${mx} ${my} ${bx} ${by}" fill="none" stroke="${open ? '#5fe1ff' : '#3a4566'}" stroke-width="${open ? 3 : 2}" stroke-dasharray="${open ? '10 8' : '4 10'}" opacity="${open ? 0.75 : 0.5}"/>`;
   }
@@ -538,14 +539,15 @@ RENDER.galaxy = () => {
     const open = D.worldUnlocked(save, i), pr = save.progress[w.id];
     const size = 56 + (i % 3) * 10 + (w.sector * 4);
     const st = !open ? 'Locked' : pr.boss ? 'Boss beaten' : pr.battle ? 'Boss ready' : 'New';
-    return `<button class="gp ${open ? '' : 'off'} ${i === galaxyFocus ? 'sel' : ''} ${i === frontier ? 'here' : ''}" data-gw="${i}" style="left:${w.x / 100 * W}px;top:${w.y / 100 * H}px">
+    return `<button class="gp ${open ? '' : 'off'} ${i === galaxyFocus ? 'sel' : ''} ${i === frontier ? 'here' : ''}" data-gw="${i}" style="left:${GX(w.x)}px;top:${GY(w.y)}px">
       <span class="orb ${i % 2 ? 'ring' : ''}" style="--s:${size}px;--glow:${w.planet}88;background:radial-gradient(circle at 35% 35%, #fff6 0, ${w.planet} 38%, #000 135%)"></span>
       <span class="nm">${esc(w.name)}</span><span class="st" style="color:${pr.boss ? 'var(--gold)' : open ? '#5fe1ff' : '#8a93a8'}">${st}</span></button>`;
   }).join('');
   const labels = D.SECTORS.map((s, i) => {
     const ws = D.WORLDS.filter(w => w.sector === i);
-    const top = Math.min(...ws.map(w => w.y)), cx = ws.reduce((t, w) => t + w.x, 0) / ws.length;
-    return `<div class="gsec" style="left:${cx / 100 * W}px;top:${Math.max(4, top - 13) / 100 * H}px;color:${s.color};${i > reached ? 'opacity:.45' : ''}">${esc(s.name)}<small>${i > reached ? 'Locked sector' : esc(s.blurb)}</small></div>`;
+    const top = Math.min(...ws.map(w => w.y)), bottom = Math.max(...ws.map(w => w.y)), cx = ws.reduce((t, w) => t + w.x, 0) / ws.length;
+    const ly = top - 13 >= 6 ? top - 13 : Math.min(94, bottom + 12);
+    return `<div class="gsec" style="left:${GX(cx)}px;top:${GY(ly)}px;color:${s.color};${i > reached ? 'opacity:.45' : ''}">${esc(s.name)}<small>${i > reached ? 'Locked sector' : esc(s.blurb)}</small></div>`;
   }).join('');
   el.innerHTML = `<div class="gmap" id="gmap"><div class="gspace" style="width:${W}px;height:${H}px">${galaxySvg(reached)}${labels}${planets}</div></div>
     ${topbar('Galaxy map')}
@@ -575,7 +577,7 @@ RENDER.galaxy = () => {
   el.querySelectorAll('.gp').forEach(b => b.onclick = () => { if (moved > 6) return; galaxyFocus = +b.dataset.gw; sfx('ui'); info(); centreOn(galaxyFocus, true); });
   const centreOn = (i, smooth) => {
     const w = D.WORLDS[i], portrait = window.innerHeight > window.innerWidth;
-    const x = w.x / 100 * W - map.clientWidth * (portrait ? 0.5 : 0.6), y = w.y / 100 * H - map.clientHeight * (portrait ? 0.35 : 0.45);
+    const x = GX(w.x) - map.clientWidth * (portrait ? 0.5 : 0.6), y = GY(w.y) - map.clientHeight * (portrait ? 0.35 : 0.45);
     if (map.scrollTo) map.scrollTo({ left: x, top: y, behavior: smooth ? 'smooth' : 'auto' }); else { map.scrollLeft = x; map.scrollTop = y; }
   };
   centreOn(galaxyFocus, false);
@@ -604,7 +606,7 @@ function makeMission(kind, wi) {
   const bossChassis = (w) => w.sector >= 2 ? 'dawnhammer' : 'skybreaker';
   if (kind === 'boss') enemies.push({ chassis: bossChassis(world), weapon: world.boss.weapon || 'rocket', lvl: Math.floor(tier), boss: true, i: 20, j: 4 });
   const m = { kind, world, worldIndex: wi, map, enemies, boss: kind === 'boss' ? world.boss : null,
-    enemyDmg: 0.48 + 0.08 * Math.min(tier, 4.5) + Math.min(replays, 4) * 0.02, bossHpMult: (kind === 'boss' && !pr.boss ? 0.85 : 1) + 0.15 * Math.min(replays, 5),
+    enemyDmg: 0.48 + 0.08 * Math.min(tier, 5.5) + Math.min(replays, 4) * 0.02, bossHpMult: (kind === 'boss' && !pr.boss ? 0.85 : 1) + 0.15 * Math.min(replays, 5),
     title: kind === 'boss' ? `${world.name}: Boss ${world.boss.name}` : MISSION_KINDS[kind] ? `${world.name}: ${MISSION_KINDS[kind].name}` : `${world.name}: Battle` };
   if (kind === 'defend') {
     m.enemies = enemies.filter(e => CHASSIS_CLS(e) !== 'Titan').slice(0, Math.max(3, Math.ceil(enemies.length * 0.6)));
@@ -684,6 +686,7 @@ function hangarSquad(body) {
     const can = inSq || D.canJoinSquad(save, m);
     const bay = inSq ? (titan ? 'Titan bay' : 'Bay ' + (squadMechs().filter(x => !D.isTitan(x)).indexOf(m) + 1)) : '';
     return `<div class="card pc ${m.uid === hangarLook ? 'sel' : ''}" data-look="${m.uid}">${mechPic(m, 'full', accent)}<h3>${esc(m.name)}</h3><p>${esc(mechLine(m))}</p>
+      <button class="wbtn" data-wpick="${m.uid}">${weaponIcon(D.WEAPONS[m.weapon])}<span>${D.WEAPONS[m.weapon].name}</span><b>Change</b></button>
       <div class="row">${bay ? `<span class="tag ${titan ? 't' : ''}">${bay}</span>` : ''}
       <button data-sq="${m.uid}" ${can ? '' : 'disabled'} class="${inSq ? 'ghost' : ''}">${inSq ? 'Take out' : can ? 'Add to squad' : titan ? 'Titan bay full' : 'Squad full'}</button>
       <button class="ghost" data-ws="${m.uid}">Workshop</button>
@@ -715,6 +718,7 @@ function hangarSquad(body) {
   });
   body.querySelectorAll('[data-ws]').forEach(b => b.onclick = () => { workshopMech = b.dataset.ws; show('workshop'); });
   body.querySelectorAll('[data-sell]').forEach(b => b.onclick = () => sellMech(b.dataset.sell));
+  body.querySelectorAll('[data-wpick]').forEach(b => b.onclick = () => { sfx('ui'); weaponPicker(b.dataset.wpick); });
   previewMech(save.mechs.find(m => m.uid === hangarLook));
 }
 
@@ -760,7 +764,7 @@ function hangarShop(body) {
   const weaponCards = D.SHOP_WEAPONS.filter(k => D.WEAPONS[k].cost > 0).map(k => {
     const w = D.WEAPONS[k], locked = (w.sector || 0) > reached;
     return `<div class="card pc" style="${locked ? 'opacity:.55' : ''}">${weaponIcon(w)}<h3>${w.name}</h3><p>${w.desc}</p><p>In your armoury: ${save.armoury[k] || 0}</p>
-      <div class="row">${locked ? lockedIn(w.sector) : `${price(w.cost)}<button data-buy-w="${k}" ${canPay(w.cost) ? '' : 'disabled'}>Buy</button>`}</div></div>`;
+      <div class="row">${locked ? lockedIn(w.sector) : `${price(w.cost)}<button data-buy-w="${k}" ${canPay(w.cost) ? '' : 'disabled'}>Buy</button>${save.armoury[k] > 0 ? `<button class="ghost" data-eqw="${k}">Equip</button>` : ''}`}</div></div>`;
   }).join('');
   const strikeCards = Object.entries(D.STRIKES).map(([k, s]) => {
     const own = save.strikes[k], locked = !own && (s.sector || 0) > reached;
@@ -792,8 +796,10 @@ function hangarShop(body) {
   body.querySelectorAll('[data-buy-w]').forEach(b => b.onclick = () => {
     const k = b.dataset.buyW;
     if (!pay(D.WEAPONS[k].cost)) return;
-    save.armoury[k] = (save.armoury[k] || 0) + 1; persist(); toast(`${D.WEAPONS[k].name} added to your armoury.`); RENDER.hangar();
+    save.armoury[k] = (save.armoury[k] || 0) + 1; persist(); RENDER.hangar();
+    equipOnPicker(k);
   });
+  body.querySelectorAll('[data-eqw]').forEach(b => b.onclick = () => equipOnPicker(b.dataset.eqw));
   body.querySelectorAll('[data-buy-strike]').forEach(b => b.onclick = () => {
     const k = b.dataset.buyStrike, s = D.STRIKES[k];
     if (!pay(s.cost, s.salvage)) return;
@@ -916,18 +922,71 @@ function wsUpgrades(body, m) {
   });
 }
 
+// ----- Weapons: equip and unequip -----
+const wStats = (w) => `Damage ${w.dmg}${w.multi ? ' ×' + w.multi : ''} · Range ${w.range}${w.splash ? ' · Blast' : ''}${w.burn || w.fire ? ' · Fire' : ''}${w.freeze ? ' · Slows' : ''}${w.chain ? ' · Chains ' + w.chain : ''}`;
+function ownedWeapons() { return Object.keys(D.WEAPONS).filter(k => (save.armoury[k] || 0) > 0); }
+// Put a weapon from the armoury on a mech. The old one goes back into the armoury.
+// The Pulse Blaster is free, so a mech can always fall back to it.
+function equipWeapon(m, key) {
+  if (!m || m.weapon === key || !D.WEAPONS[key]) return false;
+  if (key !== 'blaster') { if (!((save.armoury[key] || 0) > 0)) return false; save.armoury[key]--; }
+  if (m.weapon && D.WEAPONS[m.weapon] && m.weapon !== 'blaster') save.armoury[m.weapon] = (save.armoury[m.weapon] || 0) + 1;
+  m.weapon = key;
+  persist(); sfx('buy');
+  return true;
+}
+const unequipWeapon = (m) => equipWeapon(m, 'blaster');
+function refreshScreen() { if (screen === 'hangar') RENDER.hangar(); else if (screen === 'workshop') RENDER.workshop(); }
+
+// Pick a weapon for one mech.
+function weaponPicker(uid) {
+  const m = save.mechs.find(x => x.uid === uid);
+  if (!m) return;
+  const cur = D.WEAPONS[m.weapon];
+  const list = ownedWeapons().filter(k => k !== m.weapon);
+  if (!list.includes('blaster') && m.weapon !== 'blaster') list.unshift('blaster');
+  dialog(`<h2>${esc(m.name)}'s weapon</h2>
+    <div class="card pc sel">${weaponIcon(cur)}<h3>${cur.name}</h3><p>${wStats(cur)}</p>
+      <div class="row">${m.weapon !== 'blaster' ? '<button class="ghost" id="wpOff">Unequip</button>' : '<span class="muted">The free starter gun</span>'}</div></div>
+    <h3 style="margin:12px 0 8px">Your armoury</h3>
+    <div class="grid">${list.map(k => { const w = D.WEAPONS[k]; return `<div class="card pc">${weaponIcon(w)}<h3>${w.name}</h3><p>${wStats(w)}</p>
+      <div class="row"><span class="muted">${k === 'blaster' ? 'Free' : '×' + save.armoury[k]}</span><button class="go" data-wp="${k}">Equip</button></div></div>`; }).join('')}</div>
+    ${list.length <= 1 ? '<p class="muted">Buy more weapons in the Hangar shop, or fuse new ones in the Fusion Lab.</p>' : ''}
+    <div class="btns"><button class="ghost" id="wpDone">Done</button></div>`, () => {
+    $('wpDone').onclick = () => { closeDialog(); refreshScreen(); };
+    if ($('wpOff')) $('wpOff').onclick = () => { unequipWeapon(m); toast(`${cur.name} is back in your armoury.`); weaponPicker(uid); };
+    $('dialogBox').querySelectorAll('[data-wp]').forEach(b => b.onclick = () => { equipWeapon(m, b.dataset.wp); toast(`${m.name} now has the ${D.WEAPONS[b.dataset.wp].name}.`); closeDialog(); previewMech(m); refreshScreen(); });
+  });
+}
+
+// Pick which mech gets a weapon (from the shop).
+function equipOnPicker(key) {
+  const w = D.WEAPONS[key];
+  const list = squadMechs().concat(save.mechs.filter(m => !save.squad.includes(m.uid)));
+  dialog(`<h2>Equip the ${w.name}</h2><p class="muted">${wStats(w)}</p>
+    <div class="grid">${list.map(m => `<div class="card pc">${mechPic(m, 'full', D.CLANS[save.clan || 'thornroot'].color)}<h3>${esc(m.name)}</h3><p>Has: ${D.WEAPONS[m.weapon].name}</p>
+      <div class="row">${m.weapon === key ? '<span class="tag">Equipped</span>' : `<button class="go" data-eqon="${m.uid}">Equip</button>`}</div></div>`).join('')}</div>
+    <div class="btns"><button class="ghost" id="eoDone">Not now</button></div>`, () => {
+    $('eoDone').onclick = () => { closeDialog(); refreshScreen(); };
+    $('dialogBox').querySelectorAll('[data-eqon]').forEach(b => b.onclick = () => {
+      const m = save.mechs.find(x => x.uid === b.dataset.eqon);
+      if (equipWeapon(m, key)) toast(`${m.name} now has the ${w.name}. Its old weapon is in your armoury.`);
+      closeDialog(); previewMech(m); refreshScreen();
+    });
+  });
+}
+
 function wsWeapon(body, m) {
   const w = D.WEAPONS[m.weapon];
-  const avail = Object.keys(D.WEAPONS).filter(k => (save.armoury[k] || 0) > 0 && k !== m.weapon);
-  body.innerHTML = `<div class="card pc sel">${weaponIcon(w)}<h3>${w.name}${w.fused ? ' <span class="tag t">Fused</span>' : ''}</h3><p>${w.desc}</p><p>Damage ${w.dmg}${w.multi ? ' ×' + w.multi : ''} · Range ${w.range}</p></div>
-    <h3 style="margin-top:12px">Swap with a weapon from your armoury</h3>
-    <div class="grid">${avail.map(k => `<div class="card pc">${weaponIcon(D.WEAPONS[k])}<h3>${D.WEAPONS[k].name}</h3><p>${D.WEAPONS[k].desc}</p><div class="row"><span class="muted">×${save.armoury[k]}</span><button data-eq="${k}">Fit it</button></div></div>`).join('') || '<p class="muted">Your armoury is empty. Buy weapons in the Hangar shop, or fuse new ones in the Fusion Lab.</p>'}</div>`;
-  body.querySelectorAll('[data-eq]').forEach(b => b.onclick = () => {
-    const k = b.dataset.eq;
-    save.armoury[m.weapon] = (save.armoury[m.weapon] || 0) + 1;
-    save.armoury[k]--;
-    m.weapon = k; persist(); sfx('ui'); RENDER.workshop();
-  });
+  const avail = ownedWeapons().filter(k => k !== m.weapon);
+  if (!avail.includes('blaster') && m.weapon !== 'blaster') avail.unshift('blaster');
+  body.innerHTML = `<div class="card pc sel">${weaponIcon(w)}<h3>${w.name}${w.fused ? ' <span class="tag t">Fused</span>' : ''}</h3><p>${w.desc}</p><p>${wStats(w)}</p>
+      <div class="row">${m.weapon !== 'blaster' ? '<button class="ghost" id="wUnequip">Unequip</button>' : '<span class="muted">The free starter gun</span>'}</div></div>
+    <h3 style="margin-top:12px">Your armoury: tap Equip to swap</h3>
+    <div class="grid">${avail.map(k => `<div class="card pc">${weaponIcon(D.WEAPONS[k])}<h3>${D.WEAPONS[k].name}</h3><p>${D.WEAPONS[k].desc}</p><p class="muted">${wStats(D.WEAPONS[k])}</p><div class="row"><span class="muted">${k === 'blaster' ? 'Free' : '×' + save.armoury[k]}</span><button class="go" data-eq="${k}">Equip</button></div></div>`).join('')}</div>
+    ${avail.length <= 1 ? '<p class="muted">Buy weapons in the Hangar shop, or fuse new ones in the Fusion Lab.</p>' : ''}`;
+  if ($('wUnequip')) $('wUnequip').onclick = () => { unequipWeapon(m); toast(`${w.name} is back in your armoury.`); RENDER.workshop(); };
+  body.querySelectorAll('[data-eq]').forEach(b => b.onclick = () => { equipWeapon(m, b.dataset.eq); RENDER.workshop(); });
 }
 
 // ----- Rank and medals -----
