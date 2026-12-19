@@ -335,7 +335,7 @@ export const WEAPONS = {
 Object.assign(WEAPONS, {
   titancannon: { name: 'Titan Siege Cannon', kind: 'bolt',  dmg: 60,  rate: 0.9,  speed: 80,  range: 100, splash: 6,  color: 0xffb070, cost: 0, titan: true,
     desc: 'Every Titan\'s starter gun. Huge exploding shells.' },
-  gatling:     { name: 'Titan Gatling',      kind: 'bolt',  dmg: 7,   rate: 0.08, speed: 105, range: 90,  splash: 0,  color: 0xffe08a, cost: 2500, titan: true,
+  gatling:     { name: 'Titan Gatling',      kind: 'bolt',  dmg: 7,   rate: 0.08, speed: 105, range: 90,  splash: 0,  color: 0xffe08a, cost: 2500, titan: true, maxUp: 20,
     desc: 'Six spinning barrels. A wall of bullets.' },
   quakehammer: { name: 'Quake Hammer',       kind: 'lob',   dmg: 120, rate: 2.2,  speed: 0,   range: 110, splash: 14, color: 0xd0a070, cost: 3500, titan: true, multi: 2,
     desc: 'Two giant shells that flatten whole city blocks.' },
@@ -362,18 +362,20 @@ export const defaultWeapon = (mech) => isTitanChassis(mech.chassis) ? 'titancann
 // Weapon upgrades. Each kind of weapon has its own levels, shared by every
 // copy of it, so an upgrade stays with the weapon whichever mech carries it.
 export const MAX_WEAPON_UP = 5;
+// Most weapons stop at level 5. A few, like the Titan Gatling, go to 20.
+export const weaponMaxUp = (key) => WEAPONS[key]?.maxUp || MAX_WEAPON_UP;
 export const WEAPON_UPS = {
   power: { name: 'Power',     desc: 'Every shot hits harder (+15% a level).' },
   speed: { name: 'Fire rate', desc: 'Shoots faster (+10% a level).' },
   range: { name: 'Range',     desc: 'Reaches further (+10% a level).' },
 };
-export const weaponLevels = (save, key) => Object.assign({ power: 0, speed: 0, range: 0 }, save?.wup?.[key]);
+export const weaponLevels = (save, key) => { const l = Object.assign({ power: 0, speed: 0, range: 0 }, save?.wup?.[key]); const mx = weaponMaxUp(key); for (const t of ['power', 'speed', 'range']) l[t] = Math.max(0, Math.min(mx, l[t] | 0)); return l; };
 export const weaponMark = (save, key) => { const l = weaponLevels(save, key); return 1 + l.power + l.speed + l.range; };
 export function weaponUpCost(key, level) {
   const w = WEAPONS[key];
   const worth = w.cost || (w.fused ? 2400 : 0);
   const base = Math.max(w.titan ? 900 : 250, Math.round(worth * 0.3 / 50) * 50);
-  return { credits: base * (level + 1), salvage: level >= 3 ? (level - 2) * (w.titan ? 3 : 2) : 0 };
+  return { credits: base * (level + 1), salvage: level >= 3 && level < 5 ? (level - 2) * (w.titan ? 3 : 2) : 0 };
 }
 export function upgradedWeapon(key, lv) {
   const w = WEAPONS[key] || WEAPONS.blaster;

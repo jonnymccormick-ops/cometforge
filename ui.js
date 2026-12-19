@@ -939,20 +939,20 @@ function wupRows(k) {
   const lv = D.weaponLevels(save, k);
   return Object.entries(D.WEAPON_UPS).map(([t, u]) => {
     const l = lv[t], c = D.weaponUpCost(k, l);
-    return `<div class="stat">${upgradeIcon(t)}<b>${u.name}</b><div><div class="pips">${Array.from({ length: D.MAX_WEAPON_UP }, (_, i) => `<i class="${i < l ? 'on' : ''}"></i>`).join('')}</div><span class="muted" style="font-size:13px">${u.desc}</span></div>
-      ${l >= D.MAX_WEAPON_UP ? '<span class="tag">Max</span>' : `<button data-wup="${k}:${t}" ${canPay(c.credits, c.salvage) ? '' : 'disabled'}>+ ${price(c.credits, c.salvage)}</button>`}</div>`;
+    return `<div class="stat">${upgradeIcon(t)}<b>${u.name}</b><div><div class="pips">${Array.from({ length: D.weaponMaxUp(k) }, (_, i) => `<i class="${i < l ? 'on' : ''}"></i>`).join('')}</div><span class="muted" style="font-size:13px">${u.desc}${D.weaponMaxUp(k) > D.MAX_WEAPON_UP ? ` Level ${l} of ${D.weaponMaxUp(k)}.` : ''}</span></div>
+      ${l >= D.weaponMaxUp(k) ? '<span class="tag">Max</span>' : `<button data-wup="${k}:${t}" ${canPay(c.credits, c.salvage) ? '' : 'disabled'}>+ ${price(c.credits, c.salvage)}</button>`}</div>`;
   }).join('');
 }
 function bindWup(body, redraw) {
   body.querySelectorAll('[data-wup]').forEach(b => b.onclick = () => {
     const [k, t] = b.dataset.wup.split(':');
     const lv = D.weaponLevels(save, k);
-    if (lv[t] >= D.MAX_WEAPON_UP) return;
+    if (lv[t] >= D.weaponMaxUp(k)) return;
     const c = D.weaponUpCost(k, lv[t]);
     if (!pay(c.credits, c.salvage)) return;
     lv[t]++;
     save.wup = save.wup || {}; save.wup[k] = lv;
-    if (lv[t] >= D.MAX_WEAPON_UP) award('gunsmith');
+    if (lv[t] >= D.weaponMaxUp(k)) award('gunsmith');
     persist(); toast(`${D.WEAPONS[k].name} is now Mk ${D.weaponMark(save, k)}!`); redraw();
   });
 }
@@ -971,7 +971,7 @@ function weaponUpgrades(body) {
     return `<button class="wpick ${k === wupPick ? 'on' : ''}" data-wsel="${k}" style="${k === wupPick ? 'border-color:var(--cyan)' : ''}">${weaponIcon(w)}${w.name}${markTag(k)}${used ? ` <span class="muted">· on ${used}</span>` : ''}</button>`; };
   const mechW = owned.filter(k => !D.WEAPONS[k].titan), titanW = owned.filter(k => D.WEAPONS[k].titan);
   const w = D.WEAPONS[wupPick], up = D.upgradedWeapon(wupPick, D.weaponLevels(save, wupPick));
-  body.innerHTML = `<p>Make your weapons stronger. Each weapon has Power, Fire rate and Range, up to 5 levels each. An upgrade works on every copy of that weapon, on any mech.</p>
+  body.innerHTML = `<p>Make your weapons stronger. Each weapon has Power, Fire rate and Range, up to 5 levels each (the Titan Gatling goes to 20). An upgrade works on every copy of that weapon, on any mech.</p>
     <p><b>Mech weapons</b></p><div class="toolset">${mechW.map(tile).join('')}</div>
     ${titanW.length ? `<p><b>Titan weapons</b></p><div class="toolset">${titanW.map(tile).join('')}</div>` : ''}
     <div class="card" style="margin-top:12px"><h3>${weaponIcon(w)} ${w.name}${markTag(wupPick)}</h3><p>${wStats(up)} · ${(1 / up.rate).toFixed(1)} shots a second</p>${wupRows(wupPick)}</div>`;
