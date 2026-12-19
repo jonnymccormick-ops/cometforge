@@ -17,6 +17,7 @@ Lead a clan, pick a squad of five mechs, and battle rival clans across the galax
 - **Sector unlocks:** new shop weapons (Thorn Needler, Tide Harpoon, Prism Scatter, Gravity Bomb, Nova Lance, Void Swarm), new fusions, and new Mothership specials (EMP Storm, Orbital Hammer, Solar Sweep).
 - **World hazards:** lava pools, slippery ice, snow and lightning storms.
 - **Missions:** after winning a world's battle, Ben can also play Defend the lander (survive the waves), Escort the convoy, Capture the beacons, and, once its boss is beaten, a Boss rush through that sector's bosses.
+- **Selling mechs:** each mech card in the Hangar has a Sell button. The scrapyard pays half the mech's price plus some of its upgrades; its weapon goes back into the armoury and bought parts stay unlocked.
 - **Clan allies:** beating a world's boss wins its clan over. Pick one in the Hangar to use its skill as a second skill (Q on a keyboard).
 - **Mech moves:** a jump-jet Dash (Shift) and a Shield bubble that blocks all damage for a few seconds (C).
 - **Boss Builder:** in the Map Maker, pick Enemy, then Boss, to design your own Boss Titan: name, size, toughness, weapon, special move and colour.

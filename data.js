@@ -273,6 +273,15 @@ export function statUpCost(mech, stat) {
   return Math.round(120 * (lvl + 1) * clsMult(ch));
 }
 
+// What the scrapyard pays for a mech: half of what it cost, plus some of the
+// upgrades bought for it. Starter mechs are still worth a little.
+export function sellValue(mech) {
+  const ch = CHASSIS[mech.chassis];
+  let up = 0;
+  for (const k of ['shield', 'armour', 'weapon']) for (let l = 0; l < (mech.up?.[k] || 0); l++) up += Math.round(120 * (l + 1) * clsMult(ch));
+  return { credits: Math.max(150, Math.round(ch.cost * 0.5)) + Math.round(up * 0.4), salvage: Math.floor((ch.salvage || 0) / 2) };
+}
+
 // Final numbers for one mech in battle.
 export function mechStats(mech) {
   const ch = CHASSIS[mech.chassis];

@@ -686,7 +686,8 @@ function hangarSquad(body) {
     return `<div class="card pc ${m.uid === hangarLook ? 'sel' : ''}" data-look="${m.uid}">${mechPic(m, 'full', accent)}<h3>${esc(m.name)}</h3><p>${esc(mechLine(m))}</p>
       <div class="row">${bay ? `<span class="tag ${titan ? 't' : ''}">${bay}</span>` : ''}
       <button data-sq="${m.uid}" ${can ? '' : 'disabled'} class="${inSq ? 'ghost' : ''}">${inSq ? 'Take out' : can ? 'Add to squad' : titan ? 'Titan bay full' : 'Squad full'}</button>
-      <button class="ghost" data-ws="${m.uid}">Workshop</button></div></div>`;
+      <button class="ghost" data-ws="${m.uid}">Workshop</button>
+      <button class="ghost" data-sell="${m.uid}" ${save.mechs.length > 1 ? '' : 'disabled'}>Sell</button></div></div>`;
   };
   const inSquad = squadMechs(), bench = save.mechs.filter(m => !save.squad.includes(m.uid));
   const allies = D.WORLDS.filter(w => save.progress[w.id]?.boss && w.clan !== save.clan).map(w => w.clan).filter((c, i, a) => a.indexOf(c) === i);
@@ -713,7 +714,39 @@ function hangarSquad(body) {
     sfx('ui'); persist(); RENDER.hangar();
   });
   body.querySelectorAll('[data-ws]').forEach(b => b.onclick = () => { workshopMech = b.dataset.ws; show('workshop'); });
+  body.querySelectorAll('[data-sell]').forEach(b => b.onclick = () => sellMech(b.dataset.sell));
   previewMech(save.mechs.find(m => m.uid === hangarLook));
+}
+
+// Sell a mech to the scrapyard. Its weapon goes back into the armoury, and
+// parts stay unlocked because they belong to every mech.
+function sellMech(uid) {
+  const m = save.mechs.find(x => x.uid === uid);
+  if (!m) return;
+  if (save.mechs.length <= 1) { toast('You need to keep at least one mech.'); return; }
+  const inSq = save.squad.includes(uid);
+  if (inSq && save.squad.length <= 1) { toast('Add another mech to your squad before selling this one.'); return; }
+  const v = D.sellValue(m), w = D.WEAPONS[m.weapon];
+  sfx('ui');
+  dialog(`<h2>Sell ${esc(m.name)}?</h2>
+    <p>The scrapyard pays ${price(v.credits, v.salvage)} for it.</p>
+    <p class="muted">${w ? `Its ${esc(w.name)} goes back into your armoury. ` : ''}Parts you bought stay unlocked for your other mechs.${inSq ? ' It will leave your squad.' : ''}</p>
+    <p><b>You can't get this mech back once it's sold.</b></p>
+    <div class="btns"><button class="go" id="sellYes">Sell it</button><button class="ghost" id="sellNo">Keep it</button></div>`, () => {
+    $('sellNo').onclick = closeDialog;
+    $('sellYes').onclick = () => {
+      if (m.weapon) save.armoury[m.weapon] = (save.armoury[m.weapon] || 0) + 1;
+      save.mechs = save.mechs.filter(x => x.uid !== uid);
+      save.squad = save.squad.filter(x => x !== uid);
+      D.fixSquad(save);
+      if (hangarLook === uid) hangarLook = null;
+      if (workshopMech === uid) workshopMech = null;
+      save.credits += v.credits; save.salvage += v.salvage;
+      persist(); sfx('buy'); closeDialog();
+      toast(`Sold ${m.name} for ${fmt(v.credits)} cash.`);
+      RENDER.hangar();
+    };
+  });
 }
 
 function hangarShop(body) {
