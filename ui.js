@@ -5,7 +5,8 @@ import * as D from './data.js';
 import { Battle } from './battle.js';
 import { buildMech } from './models.js';
 import { GFX, setGfx, solid, metal, glow as glowMat, skyDome, addOutlines, makeEnv, useEnv, castShadows } from './gfx.js';
-import { buildHangar, buildWorkshop } from './sets.js';
+import { buildHangar, buildWorkshop, VIEW_YAW } from './sets.js';
+import { mechPic, fillPics, picsPending, weaponIcon, strikeIcon, droneIcon, upgradeIcon, medalIcon } from './icons.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -22,6 +23,7 @@ let renderer = null;
 const preview = { scene: null, camera: null, mech: null, data: null, spin: 0, mode: 'right' };
 const input = { moveX: 0, moveY: 0, lookDX: 0, lookDY: 0, turn: 0, fire: false, autoFire: false, touch: false, skill: false, strike: false, swap: false };
 const keys = new Set();
+let hangarLook = null;
 let hangarTab = 'squad', workshopTab = 'parts', workshopMech = null, fuseA = null, fuseB = null;
 
 // ---------------- Saving ----------------
@@ -142,6 +144,7 @@ function setupPreview() {
   if (fancy) addOutlines(pad, 0.08);
   const ring = new THREE.Mesh(new THREE.TorusGeometry(7.1, 0.12, 8, 60), glowMat(0xff7a1a, 1.6));
   ring.rotation.x = Math.PI / 2; ring.position.y = 0.02; sc.add(ring);
+  preview.ring = ring;
   // The space backdrop for the home screen.
   const home = new THREE.Group();
   if (fancy) home.add(skyDome(0x070b1e, 0x2a2350, 300));
@@ -178,15 +181,21 @@ function setPreviewSet(name) {
   preview.scene.background = new THREE.Color(set.bg);
   preview.scene.fog = new THREE.Fog(set.fog[0], set.fog[1], set.fog[2]);
   if (key === 'hangar') parkSquad();
+  preview.hcam = null;
+  showPad();
 }
 function parkSquad() {
   const set = preview.sets?.hangar;
   if (!set || !save) return;
-  const shown = preview.data?.uid;
-  const list = squadMechs().filter(m => m.uid !== shown);
-  set.park(list, D.CLANS[save.clan || 'thornroot'].color);
+  const list = squadMechs();
+  set.park(list.filter(m => !D.isTitan(m)), D.CLANS[save.clan || 'thornroot'].color, list.find(m => D.isTitan(m)) || null);
+  set.mark(preview.data && save.squad.includes(preview.data.uid) ? preview.data.uid : null);
   castShadows(set.group);
 }
+const inHangar = () => !!preview.set && preview.set === preview.sets?.hangar;
+// In the hangar a squad mech stands in its bay, so the centre pad is only
+// used to show a mech that isn't in the squad.
+function padShows() { return !inHangar() || !(preview.data && save.squad.includes(preview.data.uid)); }
 
 function previewMech(data) {
   if (!preview.scene) return;
@@ -206,10 +215,54 @@ function previewMech(data) {
   const s = D.CHASSIS[data.chassis].scale;
   const scale = s > 2 ? 1.6 : 1; // Titans are shown smaller so they fit
   preview.mech.root.scale.setScalar(s * scale / (s > 2 ? s / 1.9 : 1));
-  if (preview.set && preview.set === preview.sets?.hangar) parkSquad();
+  if (inHangar()) parkSquad();
+  showPad();
+}
+function showPad() {
+  const on = padShows();
+  if (preview.mech) preview.mech.root.visible = on;
+  if (preview.pad) preview.pad.visible = on;
+  if (preview.ring) preview.ring.visible = on;
 }
 
-function framePreview() {
+// The hangar camera looks along the row of bays and eases over to the mech
+// that was tapped.
+function frameHangar(dt) {
+  const w = window.innerWidth, h = window.innerHeight;
+  const cam = preview.camera, portrait = h > w, aspect = w / h;
+  const set = preview.sets.hangar;
+  cam.aspect = aspect; cam.fov = 60;
+  const tan = Math.tan(30 * Math.PI / 180);
+  const D0 = Math.max((portrait ? 20 : 18.5) / ((portrait ? 0.85 : 0.44) * tan * aspect), 10 / ((portrait ? 0.42 : 0.9) * tan));
+  const local = (x, y, z) => new THREE.Vector3(x, y, z).applyAxisAngle(new THREE.Vector3(0, 1, 0), VIEW_YAW);
+  let look = local(0, 7, -13), pos = local(0, 12.5, -13 + D0);
+  const uid = preview.data?.uid;
+  const spot = uid && save.squad.includes(uid) ? set.spotOf(uid) : null;
+  if (spot && !spot.big) {
+    const c = spot.pos.clone().setY(spot.pos.y + spot.h * 0.5);
+    look.lerp(c, 0.85);
+    const back = local(0, 0, 1);
+    const d = Math.max(spot.h * 2.6, 16) * (portrait ? 1.5 : 1.15);
+    pos = look.clone().addScaledVector(back, d).setY(look.y + d * 0.2);
+  } else if (preview.mech && padShows()) {
+    const hgt = preview.mech.height * preview.mech.root.scale.x + preview.mech.root.position.y;
+    look = new THREE.Vector3(0, hgt * 0.45, 0);
+    const d = Math.max(14, hgt * 2.3) * (portrait ? 1.35 : 1) * 0.95;
+    pos = new THREE.Vector3(d * 0.55, hgt * 0.95, d);
+  }
+  const hc = preview.hcam;
+  if (!hc || !dt) preview.hcam = { pos: pos.clone(), look: look.clone() };
+  else { const k = 1 - Math.exp(-dt * 5); hc.pos.lerp(pos, k); hc.look.lerp(look, k); }
+  cam.position.copy(preview.hcam.pos);
+  cam.lookAt(preview.hcam.look);
+  if (portrait) cam.setViewOffset(w, h, 0, h * 0.24, w, h);
+  else cam.setViewOffset(w, h, w * 0.28, 0, w, h);
+  cam.updateProjectionMatrix();
+}
+
+function framePreview(dt) {
+  if (inHangar()) { frameHangar(dt); return; }
+  preview.hcam = null;
   const w = window.innerWidth, h = window.innerHeight;
   const cam = preview.camera;
   cam.aspect = w / h;
@@ -336,9 +389,9 @@ function clanPicker(first) {
 // ----- Galaxy -----
 RENDER.galaxy = () => {
   const el = $('galaxy');
-  const slots = D.squadSlots(save);
+  const sq = D.squadCounts(save);
   el.innerHTML = `<div class="stars"></div>${topbar('Galaxy map')}
-    <div class="topbar" style="margin-top:8px"><span class="chip">Squad: ${slots} of 5 slots</span><button class="ghost" data-go="hangar">Change squad</button></div>
+    <div class="topbar" style="margin-top:8px"><span class="chip">Squad: ${sq.mechs} of 5 mechs, ${sq.titans} of 1 Titan</span><button class="ghost" data-go="hangar">Change squad</button></div>
     <div class="planets">${D.WORLDS.map((w, i) => {
       const open = D.worldUnlocked(save, i);
       const pr = save.progress[w.id];
@@ -421,49 +474,61 @@ function mechLine(m) {
 }
 
 function hangarSquad(body) {
-  const slots = D.squadSlots(save);
-  body.innerHTML = `<p><b>${slots} of 5 slots used.</b> <span class="muted">Titans take 2 slots. Tap a mech to look at it.</span></p>
-    <div class="grid">${save.mechs.map(m => {
-      const inSq = save.squad.includes(m.uid);
-      const ch = D.CHASSIS[m.chassis];
-      const room = slots + ch.slots <= 5;
-      return `<div class="card ${inSq ? 'sel' : ''}" data-look="${m.uid}"><h3>${esc(m.name)}</h3><p>${esc(mechLine(m))}</p>
-        <div class="row">${ch.cls === 'Titan' ? '<span class="tag t">Titan, 2 slots</span>' : ''}
-        <button data-sq="${m.uid}" ${!inSq && !room ? 'disabled' : ''}>${inSq ? 'Take out' : 'Add to squad'}</button>
-        <button class="ghost" data-ws="${m.uid}">Workshop</button></div></div>`;
-    }).join('')}</div>`;
-  body.querySelectorAll('[data-look]').forEach(c => c.onclick = (e) => { if (e.target.closest('button')) return; previewMech(save.mechs.find(m => m.uid === c.dataset.look)); });
+  const sq = D.squadCounts(save);
+  const accent = D.CLANS[save.clan || 'thornroot'].color;
+  if (!save.mechs.find(m => m.uid === hangarLook)) hangarLook = (squadMechs()[0] || save.mechs[0])?.uid;
+  const card = (m) => {
+    const inSq = save.squad.includes(m.uid), titan = D.isTitan(m);
+    const can = inSq || D.canJoinSquad(save, m);
+    const bay = inSq ? (titan ? 'Titan bay' : 'Bay ' + (squadMechs().filter(x => !D.isTitan(x)).indexOf(m) + 1)) : '';
+    return `<div class="card pc ${m.uid === hangarLook ? 'sel' : ''}" data-look="${m.uid}">${mechPic(m, 'full', accent)}<h3>${esc(m.name)}</h3><p>${esc(mechLine(m))}</p>
+      <div class="row">${bay ? `<span class="tag ${titan ? 't' : ''}">${bay}</span>` : ''}
+      <button data-sq="${m.uid}" ${can ? '' : 'disabled'} class="${inSq ? 'ghost' : ''}">${inSq ? 'Take out' : can ? 'Add to squad' : titan ? 'Titan bay full' : 'Squad full'}</button>
+      <button class="ghost" data-ws="${m.uid}">Workshop</button></div></div>`;
+  };
+  const inSquad = squadMechs(), bench = save.mechs.filter(m => !save.squad.includes(m.uid));
+  body.innerHTML = `<p><b>Squad: ${sq.mechs} of 5 mechs, ${sq.titans} of 1 Titan.</b> <span class="muted">Tap a mech to find it in the hangar.</span></p>
+    <h3>In the squad</h3><div class="grid">${inSquad.map(card).join('')}</div>
+    ${bench.length ? `<h3 style="margin-top:14px">Waiting in storage</h3><div class="grid">${bench.map(card).join('')}</div>` : ''}`;
+  body.querySelectorAll('[data-look]').forEach(c => c.onclick = (e) => {
+    if (e.target.closest('button')) return;
+    hangarLook = c.dataset.look; sfx('ui');
+    body.querySelectorAll('[data-look]').forEach(x => x.classList.toggle('sel', x === c));
+    previewMech(save.mechs.find(m => m.uid === hangarLook));
+  });
   body.querySelectorAll('[data-sq]').forEach(b => b.onclick = () => {
-    const uid = b.dataset.sq;
-    if (save.squad.includes(uid)) { if (save.squad.length > 1) save.squad = save.squad.filter(u => u !== uid); else toast('Your squad needs at least one mech.'); }
-    else save.squad.push(uid);
+    const uid = b.dataset.sq, m = save.mechs.find(x => x.uid === uid);
+    if (save.squad.includes(uid)) {
+      if (save.squad.length > 1) save.squad = save.squad.filter(u => u !== uid); else { toast('Your squad needs at least one mech.'); return; }
+    } else if (D.canJoinSquad(save, m)) { save.squad.push(uid); D.fixSquad(save); }
+    hangarLook = uid;
     sfx('ui'); persist(); RENDER.hangar();
   });
   body.querySelectorAll('[data-ws]').forEach(b => b.onclick = () => { workshopMech = b.dataset.ws; show('workshop'); });
-  previewMech(squadMechs()[0]);
+  previewMech(save.mechs.find(m => m.uid === hangarLook));
 }
 
 function hangarShop(body) {
   const mechCards = D.SHOP_MECHS.map(k => {
     const c = D.CHASSIS[k];
-    return `<div class="card"><h3>${c.name}</h3><p>${c.cls}${c.cls === 'Titan' ? ': 4x the size and power. Takes 2 squad slots.' : ''}</p>
+    return `<div class="card pc">${mechPic(D.newMech(k), 'full', D.CLANS[save.clan || 'thornroot'].color)}<h3>${c.name}</h3><p>${c.cls}${c.cls === 'Titan' ? ': 4x the size and power. Goes in the Titan bay.' : ''}</p>
       <p>Armour ${c.hp} · Speed ${c.speed}</p><div class="row">${price(c.cost, c.salvage)}<button data-buy-mech="${k}" ${canPay(c.cost, c.salvage) ? '' : 'disabled'}>Buy</button></div></div>`;
   }).join('');
   const weaponCards = D.SHOP_WEAPONS.filter(k => D.WEAPONS[k].cost > 0).map(k => {
     const w = D.WEAPONS[k];
-    return `<div class="card"><h3>${w.name}</h3><p>${w.desc}</p><p>In your armoury: ${save.armoury[k] || 0}</p>
+    return `<div class="card pc">${weaponIcon(w)}<h3>${w.name}</h3><p>${w.desc}</p><p>In your armoury: ${save.armoury[k] || 0}</p>
       <div class="row">${price(w.cost)}<button data-buy-w="${k}" ${canPay(w.cost) ? '' : 'disabled'}>Buy</button></div></div>`;
   }).join('');
   const strikeCards = Object.entries(D.STRIKES).map(([k, s]) => {
     const own = save.strikes[k];
-    return `<div class="card ${save.strike === k ? 'sel' : ''}"><h3>${s.name}</h3><p>${s.desc}</p><div class="row">
+    return `<div class="card pc ${save.strike === k ? 'sel' : ''}">${strikeIcon(k)}<h3>${s.name}</h3><p>${s.desc}</p><div class="row">
       ${own ? (save.strike === k ? '<span class="tag">In use</span>' : `<button data-use-strike="${k}">Use this one</button>`) : `${price(s.cost, s.salvage)}<button data-buy-strike="${k}" ${canPay(s.cost, s.salvage) ? '' : 'disabled'}>Buy</button>`}
       </div></div>`;
   }).join('');
   const droneCards = Object.entries(D.DRONE).map(([k, d]) => {
     const lvl = save.drone[k];
     const cost = d.costs[lvl];
-    return `<div class="card"><h3>Drone ${d.name}</h3><p>${d.desc}</p><div class="pips">${Array.from({ length: d.max }, (_, i) => `<i class="${i < lvl ? 'on' : ''}"></i>`).join('')}</div>
+    return `<div class="card pc">${droneIcon(k)}<h3>Drone ${d.name}</h3><p>${d.desc}</p><div class="pips">${Array.from({ length: d.max }, (_, i) => `<i class="${i < lvl ? 'on' : ''}"></i>`).join('')}</div>
       <div class="row">${lvl >= d.max ? '<span class="tag">Maxed out</span>' : `${price(cost)}<button data-buy-drone="${k}" ${canPay(cost) ? '' : 'disabled'}>Upgrade</button>`}</div></div>`;
   }).join('');
   body.innerHTML = `<h3>Mechs</h3><div class="grid">${mechCards}</div>
@@ -476,7 +541,8 @@ function hangarShop(body) {
     if (!pay(c.cost, c.salvage)) return;
     const m = D.newMech(k, 'blaster');
     save.mechs.push(m);
-    if (D.squadSlots(save) + c.slots <= 5) save.squad.push(m.uid);
+    if (D.canJoinSquad(save, m)) { save.squad.push(m.uid); D.fixSquad(save); }
+    hangarLook = m.uid;
     if (c.cls === 'Titan') award('bigboots');
     persist(); toast(`${c.name} joined your hangar!`); previewMech(m); RENDER.hangar();
   });
@@ -500,11 +566,11 @@ function hangarShop(body) {
 
 function fusionLab(body) {
   const owned = Object.keys(D.WEAPONS).filter(k => (save.armoury[k] || 0) > 0);
-  const pick = (k, sel) => `<button data-f="${k}" class="${sel ? 'on' : ''}" style="${sel ? 'border-color:var(--cyan)' : ''}">${D.WEAPONS[k].name} ×${save.armoury[k]}</button>`;
+  const pick = (k, sel) => `<button data-f="${k}" class="wpick ${sel ? 'on' : ''}" style="${sel ? 'border-color:var(--cyan)' : ''}">${weaponIcon(D.WEAPONS[k])}${D.WEAPONS[k].name} ×${save.armoury[k]}</button>`;
   const recipe = fuseA && fuseB ? D.findRecipe(fuseA, fuseB) : null;
   const book = D.RECIPES.map(r => {
     const known = save.recipes.includes(r.out);
-    return `<div class="card"><h3>${known ? D.WEAPONS[r.out].name : '???'}</h3><p>${D.WEAPONS[r.a].name} + ${known ? D.WEAPONS[r.b].name : '???'}</p>${known ? `<p>${D.WEAPONS[r.out].desc}</p>` : ''}</div>`;
+    return `<div class="card pc">${known ? weaponIcon(D.WEAPONS[r.out]) : '<span class="pic q">?</span>'}<h3>${known ? D.WEAPONS[r.out].name : '???'}</h3><p>${D.WEAPONS[r.a].name} + ${known ? D.WEAPONS[r.b].name : '???'}</p>${known ? `<p>${D.WEAPONS[r.out].desc}</p>` : ''}</div>`;
   }).join('');
   body.innerHTML = `<p>Put two weapons from your armoury into the lab. If they fuse, you get a brand new weapon. It costs ${price(D.FUSE_COST.credits, D.FUSE_COST.salvage)} and uses up both weapons.</p>
     <p class="muted">Weapons fitted to a mech aren't in the armoury. Buy spares in the Shop.</p>
@@ -536,7 +602,7 @@ RENDER.workshop = () => {
   if (!save.mechs.find(m => m.uid === workshopMech)) workshopMech = (squadMechs()[0] || save.mechs[0]).uid;
   const m = save.mechs.find(x => x.uid === workshopMech);
   el.innerHTML = `${topbar('Mech Workshop')}<div class="side">
-    <div class="toolset" style="margin-bottom:10px">${save.mechs.map(x => `<button data-pick="${x.uid}" class="${x.uid === m.uid ? 'on' : ''}">${esc(x.name)}</button>`).join('')}</div>
+    <div class="toolset" style="margin-bottom:10px">${save.mechs.map(x => `<button data-pick="${x.uid}" class="mpick ${x.uid === m.uid ? 'on' : ''}">${mechPic(x, 'full', D.CLANS[save.clan || 'thornroot'].color, 'sm')}${esc(x.name)}</button>`).join('')}</div>
     <div class="tabs">${[['parts', 'Parts'], ['paint', 'Paint and name'], ['upgrades', 'Upgrades'], ['weapon', 'Weapon']].map(([k, n]) => `<button data-tab="${k}" class="${workshopTab === k ? 'on' : ''}">${n}</button>`).join('')}</div>
     <div id="wBody"></div></div>`;
   bindGo(el);
@@ -550,12 +616,14 @@ RENDER.workshop = () => {
   previewMech(m);
 };
 
+const PART_VIEW = { legs: 'legs', arms: 'arms', head: 'head', back: 'back' };
 function wsParts(body, m) {
   body.innerHTML = `<p class="muted">Buy a part once, then swap it onto any of your mechs for free.</p>` + D.PART_SLOTS.map(slot => `
     <h3 style="margin-top:12px">${slot.name}</h3><div class="grid">${Object.entries(D.PARTS[slot.key]).map(([k, p]) => {
       const owned = save.parts[slot.key].includes(k);
       const on = m.parts[slot.key] === k;
-      return `<div class="card ${on ? 'sel' : ''}"><h3>${p.name}</h3><p>${p.desc}</p><div class="row">
+      const look = { chassis: m.chassis, paint: m.paint, parts: Object.assign({}, m.parts, { [slot.key]: k }) };
+      return `<div class="card pc ${on ? 'sel' : ''}">${mechPic(look, PART_VIEW[slot.key] || 'full', D.CLANS[save.clan || 'thornroot'].color)}<h3>${p.name}</h3><p>${p.desc}</p><div class="row">
         ${on ? '<span class="tag">Fitted</span>' : owned ? `<button data-fit="${slot.key}:${k}">Fit it</button>` : `${price(p.cost, p.salvage)}<button data-buyp="${slot.key}:${k}" ${canPay(p.cost, p.salvage) ? '' : 'disabled'}>Buy and fit</button>`}
       </div></div>`;
     }).join('')}</div>`).join('');
@@ -595,7 +663,7 @@ function wsUpgrades(body, m) {
   const rows = [['armour', 'Armour', 'More health before your mech powers down.'], ['shield', 'Shields', 'A force field that soaks up hits and refills.'], ['weapon', 'Weapon power', 'Every shot hits harder.']];
   body.innerHTML = `<p>Armour ${st.hp} · Shields ${st.shield} · Speed ${st.speed.toFixed(1)} · Damage ×${st.dmgMult.toFixed(2)}</p>` + rows.map(([k, n, d]) => {
     const lvl = m.up[k], cost = D.statUpCost(m, k);
-    return `<div class="stat"><b>${n}</b><div><div class="pips">${Array.from({ length: D.MAX_STAT_UP }, (_, i) => `<i class="${i < lvl ? 'on' : ''}"></i>`).join('')}</div><span class="muted" style="font-size:13px">${d}</span></div>
+    return `<div class="stat">${upgradeIcon(k)}<b>${n}</b><div><div class="pips">${Array.from({ length: D.MAX_STAT_UP }, (_, i) => `<i class="${i < lvl ? 'on' : ''}"></i>`).join('')}</div><span class="muted" style="font-size:13px">${d}</span></div>
       ${lvl >= D.MAX_STAT_UP ? '<span class="tag">Max</span>' : `<button data-up="${k}" ${canPay(cost) ? '' : 'disabled'}>+ ${fmt(cost)}</button>`}</div>`;
   }).join('') + `<p class="note">Legs and arms are changed with parts: Walker to Runner to Hover to Flight, and Single gun to Twin guns to Arm cannons to Shoulder array.</p>`;
   body.querySelectorAll('[data-up]').forEach(b => b.onclick = () => {
@@ -608,9 +676,9 @@ function wsUpgrades(body, m) {
 function wsWeapon(body, m) {
   const w = D.WEAPONS[m.weapon];
   const avail = Object.keys(D.WEAPONS).filter(k => (save.armoury[k] || 0) > 0 && k !== m.weapon);
-  body.innerHTML = `<div class="card sel"><h3>${w.name}${w.fused ? ' <span class="tag t">Fused</span>' : ''}</h3><p>${w.desc}</p><p>Damage ${w.dmg}${w.multi ? ' ×' + w.multi : ''} · Range ${w.range}</p></div>
+  body.innerHTML = `<div class="card pc sel">${weaponIcon(w)}<h3>${w.name}${w.fused ? ' <span class="tag t">Fused</span>' : ''}</h3><p>${w.desc}</p><p>Damage ${w.dmg}${w.multi ? ' ×' + w.multi : ''} · Range ${w.range}</p></div>
     <h3 style="margin-top:12px">Swap with a weapon from your armoury</h3>
-    <div class="grid">${avail.map(k => `<div class="card"><h3>${D.WEAPONS[k].name}</h3><p>${D.WEAPONS[k].desc}</p><div class="row"><span class="muted">×${save.armoury[k]}</span><button data-eq="${k}">Fit it</button></div></div>`).join('') || '<p class="muted">Your armoury is empty. Buy weapons in the Hangar shop, or fuse new ones in the Fusion Lab.</p>'}</div>`;
+    <div class="grid">${avail.map(k => `<div class="card pc">${weaponIcon(D.WEAPONS[k])}<h3>${D.WEAPONS[k].name}</h3><p>${D.WEAPONS[k].desc}</p><div class="row"><span class="muted">×${save.armoury[k]}</span><button data-eq="${k}">Fit it</button></div></div>`).join('') || '<p class="muted">Your armoury is empty. Buy weapons in the Hangar shop, or fuse new ones in the Fusion Lab.</p>'}</div>`;
   body.querySelectorAll('[data-eq]').forEach(b => b.onclick = () => {
     const k = b.dataset.eq;
     save.armoury[m.weapon] = (save.armoury[m.weapon] || 0) + 1;
@@ -634,7 +702,7 @@ RENDER.medals = () => {
     <h3 style="margin:14px 0 8px">Ranks</h3><div class="toolset">${D.RANKS.map(x => `<span class="chip" style="${save.level >= x.level ? 'border-color:var(--gold)' : 'opacity:.5'}">${x.name} (level ${x.level})</span>`).join('')}</div>
     <h3 style="margin:14px 0 8px">Medals</h3><div class="grid">${D.MEDALS.map(md => {
       const got = save.medals[md.id];
-      return `<div class="card ${got ? 'sel' : ''}" style="${got ? '' : 'opacity:.55'}"><h3>${got ? '★ ' : ''}${md.name}</h3><p>${md.desc}</p></div>`;
+      return `<div class="card pc ${got ? 'sel' : ''}" style="${got ? '' : 'opacity:.55'}">${medalIcon(got)}<h3>${got ? '★ ' : ''}${md.name}</h3><p>${md.desc}</p></div>`;
     }).join('')}</div></div>`;
   bindGo(el);
 };
@@ -789,6 +857,7 @@ function launch(mission, from) {
   if (battle) battle.dispose();
   battle = new Battle(mission, save, { sfx, toast });
   battle.assistAngle = input.touch ? 0.2 : 0.12;
+  releaseControls();
   speed.t = speed.n = speed.sum = 0;
   paused = false; resultShown = false;
   for (const s of SCREENS) $(s).classList.remove('on');
@@ -810,9 +879,10 @@ function buildSquadBar() {
 function pauseMenu() {
   if (!battle || battle.state !== 'play') return;
   paused = true;
+  releaseControls();
   dialog(`<h2>Paused</h2><p>${esc(battle.mission.title)}</p><div class="btns"><button class="go" id="pRes">Keep fighting</button><button id="pQuit">Leave the battle</button></div>
     <p class="note">If you leave, you keep the cash and salvage your drone already collected.</p>`, () => {
-    $('pRes').onclick = () => { paused = false; closeDialog(); };
+    $('pRes').onclick = () => { releaseControls(); paused = false; closeDialog(); };
     $('pQuit').onclick = () => { battle.finish(false); battle.endTimer = 99; paused = false; closeDialog(); };
   });
 }
@@ -876,6 +946,7 @@ function ordinal(n) { return n + (n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'r
 
 function showResults() {
   resultShown = true;
+  releaseControls();
   const b = battle;
   const r = applyResult(b);
   const t = b.tally;
@@ -896,6 +967,7 @@ function showResults() {
 }
 
 // ---------------- Controls ----------------
+let releaseControls = () => {};
 function setupControls() {
   const layer = $('touch');
   const stick = $('stick'), knob = stick.firstElementChild;
@@ -938,12 +1010,24 @@ function setupControls() {
   });
   const up = (e) => {
     const p = ptrs.get(e.pointerId);
-    if (p?.kind === 'stick') { input.moveX = input.moveY = 0; stick.style.display = 'none'; }
+    if (p?.kind === 'stick') { input.moveX = input.moveY = 0; stick.style.display = 'none'; knob.style.transform = ''; }
     if (p?.mouse || e.pointerType === 'mouse') input.fire = false;
     ptrs.delete(e.pointerId);
   };
   layer.addEventListener('pointerup', up);
   layer.addEventListener('pointercancel', up);
+  // If the screen changes under a finger (pause, results, swapping mechs),
+  // the finger's lift can go missing, which used to leave the mech walking.
+  layer.addEventListener('lostpointercapture', up);
+  window.addEventListener('pointerup', up);
+  window.addEventListener('pointercancel', up);
+  window.addEventListener('touchend', (e) => { if (!e.touches || e.touches.length === 0) releaseControls(); });
+  window.addEventListener('touchcancel', () => releaseControls());
+  releaseControls = () => {
+    ptrs.clear(); keys.clear();
+    input.moveX = input.moveY = input.turn = 0; input.fire = false; input.lookDX = input.lookDY = 0;
+    stick.style.display = 'none'; knob.style.transform = '';
+  };
   const hold = (id, on, off) => {
     const b = $(id);
     b.addEventListener('pointerdown', (e) => { e.preventDefault(); ensureAudio(); on(); });
@@ -954,7 +1038,8 @@ function setupControls() {
   hold('strikeBtn', () => { input.strike = true; });
   $('pauseBtn').onclick = pauseMenu;
   window.addEventListener('keydown', (e) => {
-    if (!battle) return;
+    if (!battle || !$('hud').classList.contains('on')) return;
+    if (e.metaKey || e.ctrlKey || e.target?.closest?.('input,textarea,select')) return;
     const k = e.key.toLowerCase();
     keys.add(k);
     if (k === ' ') { input.fire = true; e.preventDefault(); }
@@ -967,8 +1052,12 @@ function setupControls() {
     const k = e.key.toLowerCase();
     keys.delete(k);
     if (k === ' ') input.fire = false;
+    // On a Mac, keys let go while Cmd is down never report it, so start fresh.
+    if (k === 'meta' || k === 'control' || k === 'alt') keys.clear();
   });
-  window.addEventListener('blur', () => { keys.clear(); input.fire = false; });
+  window.addEventListener('blur', () => releaseControls());
+  document.addEventListener('visibilitychange', () => { if (document.hidden) releaseControls(); });
+  document.addEventListener('pointerlockchange', () => { keys.clear(); });
 }
 
 function keyboardMove() {
@@ -1052,7 +1141,8 @@ function step(dt) {
   } else if (preview.mode && preview.scene) {
     if (preview.mech) preview.mech.root.rotation.y += dt * 0.5;
     preview.set?.update?.(dt);
-    framePreview();
+    framePreview(dt);
+    if (picsPending()) fillPics();
     draw(preview.scene, preview.camera);
   }
 }

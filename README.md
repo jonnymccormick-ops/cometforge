@@ -10,7 +10,7 @@ Lead a clan, pick a squad of five mechs, and battle rival clans across the galax
 
 - **Galaxy map:** three worlds (Ember Reach, Frostwake Hollow, Voltspire), each ruled by a rival clan with a Boss Titan to beat.
 - **World hazards:** lava pools, slippery ice, snow and lightning storms.
-- **Squad of five:** drive one mech and swap to any other mid-battle. Titans are four times the size and power and take two squad slots.
+- **Squad of five plus a Titan:** five mech slots and one Titan slot. Drive one mech and swap to any other mid-battle. Titans are four times the size and power. The hangar shows the squad standing in bays 1 to 5 and the Titan on its raised bay.
 - **Clans:** pick one of five clans, each with a secret skill (Vine Repair, Deep Freeze, Chain Lightning, Fire Trail, Cloak).
 - **Mothership strikes:** Satellite Laser and Rocket Rain.
 - **Mech Workshop:** buy parts once and swap them onto any mech. Legs go from Walker to Runner to Hover to Flight; arms go from a single gun to twin guns, arm cannons and a shoulder array. Heads and backpacks too. Paint jobs are always free.
@@ -36,4 +36,4 @@ Progress saves in the browser on each device, the same as Fernhaven. Clearing th
 
 ## Files
 
-`index.html` (page, styles and screens), `ui.js` (menus, controls, main loop), `battle.js` (the battle), `models.js` (mech models), `gfx.js` (materials, shadows and glow), `sets.js` (the hangar and workshop rooms), `data.js` (all the game numbers). It uses three.js from a CDN, so it needs the internet the first time it loads.
+`index.html` (page, styles and screens), `ui.js` (menus, controls, main loop), `battle.js` (the battle), `models.js` (mech models), `gfx.js` (materials, shadows and glow), `sets.js` (the hangar and workshop rooms), `icons.js` (the pictures on menu cards), `data.js` (all the game numbers). It uses three.js from a CDN, so it needs the internet the first time it loads.

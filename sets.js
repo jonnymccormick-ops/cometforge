@@ -1,6 +1,6 @@
 // Cometforge: the 3D rooms behind the menus.
 // The Hangar is a big mech hangar with a launch door, catwalks, docking
-// gantry and squad mates parked in their bays. The Mech Workshop has robot
+// five numbered squad bays and a raised Titan bay. The Mech Workshop has robot
 // welding arms, scaffolding, a crane hook, a tool wall and a blueprint screen.
 import * as THREE from 'three';
 import { GFX, solid, metal, glow, boxGeo, addOutlines } from './gfx.js';
@@ -112,7 +112,7 @@ function room(group, opts) {
 
 // The sets are laid out facing the menu camera, which looks at the mech from
 // the front right. VIEW_YAW turns them to face it.
-const VIEW_YAW = Math.atan2(0.55, 1);
+export const VIEW_YAW = Math.atan2(0.55, 1);
 
 // ---------------- Hangar ----------------
 export function buildHangar() {
@@ -162,23 +162,14 @@ export function buildHangar() {
 
   // Hanging lamps and roof beams.
   for (let z = backZ + 4; z <= 20; z += 8) g.add(box(sideX * 2, 0.8, 0.8, steel, 0, FLOOR + H - 3, z));
-  for (const [x, z] of [[-9, -14], [5, -14], [-3, -4]]) {
+  for (const [x, z] of [[-9, -14], [9, -14], [0, -2]]) {
     g.add(box(0.15, H - 13.5, 0.15, dark, x, FLOOR + 13.5 + (H - 13.5) / 2, z));
     g.add(box(3, 0.8, 1.6, dark, x, FLOOR + 13.1, z));
     const lamp = box(2.6, 0.15, 1.3, glow(0xfff2c8, 1.8), x, FLOOR + 12.6, z);
     lamp.userData.noOutline = true; g.add(lamp);
   }
-  const beam = lightBeam(2.6, 8, 15, 0xfff0c0, 0.06);
-  beam.position.set(0, FLOOR + 7.5, 0); g.add(beam);
-
-  // Docking gantry around the mech.
-  for (const s of [-1, 1]) {
-    g.add(box(1.1, 22, 1.1, yellow, s * 7.2, FLOOR + 11, -5));
-    g.add(box(2.2, 0.7, 0.7, steel, s * 5.9, FLOOR + 7, -5));
-    g.add(box(0.9, 1.2, 0.9, dark, s * 4.9, FLOOR + 7, -5));
-    g.add(box(2, 1.2, 1.4, dark, s * 7.2, FLOOR + 0.6, -5));
-  }
-  g.add(box(15.5, 1.1, 1.1, yellow, 0, FLOOR + 21.5, -5));
+  const beam = lightBeam(2.2, 5.5, 15, 0x9fe8ff, 0.07);
+  beam.position.set(0, FLOOR + 7.5, 0); beam.visible = false; g.add(beam);
 
   // Crates and fuel barrels.
   const crateMat = solid(0x5f7834), crate2 = solid(0x7d5a36);
@@ -186,7 +177,7 @@ export function buildHangar() {
     const c = box(2.6, 2.6, 2.6, m, x, FLOOR + 1.3 + y, z); c.rotation.y = (x * 7) % 0.4; g.add(c);
     const band = box(2.7, 0.35, 2.7, dark, x, FLOOR + 1.3 + y, z); band.rotation.y = c.rotation.y; g.add(band);
   }
-  for (const [x, z] of [[-7.6, -11], [-6, -12], [4.8, -12]]) {
+  for (const [x, z] of [[-18, -9], [-18.4, -6.8], [18, -9]]) {
     g.add(cyl(0.8, 0.8, 2.2, red, x, FLOOR + 1.1, z));
     g.add(cyl(0.84, 0.84, 0.22, dark, x, FLOOR + 1.8, z));
   }
@@ -195,45 +186,94 @@ export function buildHangar() {
   if (ringT) ringT.repeat.set(14, 1);
   const hz = new THREE.Mesh(new THREE.RingGeometry(8.2, 9.2, 64, 1), ringT ? new THREE.MeshBasicMaterial({ map: ringT }) : yellow);
   hz.rotation.x = -Math.PI / 2; hz.position.y = FLOOR + 0.03; hz.userData.noOutline = true; g.add(hz);
-  for (let z = -10; z > backZ + 5; z -= 2.6) {
-    const t = (z + 10) / (backZ + 5 + 10);
-    const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 1.5), solid(0xffc61a));
-    dash.rotation.x = -Math.PI / 2; dash.position.set(doorX * t, FLOOR + 0.03, z);
-    dash.userData.noOutline = true; g.add(dash);
-  }
   finish(g);
 
-  // Squad mates parked in bays either side of the door.
+  // The squad lines up in five numbered bays, with a big Titan bay on a
+  // raised deck behind them. Mechs appear and leave as the squad changes.
+  const BAYS = [0, 1, 2, 3, 4].map(i => ({ x: (i - 2) * 6.4, z: -9 - Math.abs(i - 2) * 1.4, rot: Math.PI - (i - 2) * 0.12 }));
+  const TITAN = { x: 0, z: -17, y: 2.6, rot: Math.PI };
+  const bayMarks = [];
+  BAYS.forEach((b, i) => {
+    const frame = new THREE.Group();
+    const pad = cyl(2.6, 2.8, 0.3, dark, 0, FLOOR + 0.15, 0, 32); frame.add(pad);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(2.7, 0.09, 8, 40), glow(0x5fe1ff, 1.4));
+    ring.rotation.x = Math.PI / 2; ring.position.y = FLOOR + 0.33; ring.userData.noOutline = true; frame.add(ring);
+    frame.add(box(0.5, 10.5, 0.5, steel, -3, FLOOR + 5.25, -2.2), box(0.5, 10.5, 0.5, steel, 3, FLOOR + 5.25, -2.2), box(6.5, 0.5, 0.5, steel, 0, FLOOR + 10.5, -2.2));
+    const num = sign(String(i + 1), 1.3, 1.3, '#1b1b22', '#ffc61a'); num.position.set(0, FLOOR + 9.6, -1.9); frame.add(num);
+    frame.position.set(b.x, 0, b.z); frame.rotation.y = b.rot - Math.PI;
+    finish(frame); g.add(frame);
+    bayMarks.push({ ring, frame });
+  });
+  {
+    const deck = new THREE.Group();
+    deck.add(box(13, TITAN.y + 0.8, 8, dark, 0, FLOOR + (TITAN.y + 0.8) / 2, 0));
+    deck.add(box(13.4, 0.3, 8.4, steel, 0, FLOOR + TITAN.y + 0.85, 0));
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(4.6, 0.12, 8, 48), glow(0xff7a1a, 1.6));
+    ring.rotation.x = Math.PI / 2; ring.position.y = FLOOR + TITAN.y + 1.05; ring.userData.noOutline = true; deck.add(ring);
+    const t1 = sign('TITAN BAY', 6, 1.4, '#1b1b22', '#ff7a1a'); t1.position.set(0, FLOOR + 1.7, 4.05); deck.add(t1);
+    deck.position.set(TITAN.x, 0, TITAN.z);
+    finish(deck); g.add(deck);
+    bayMarks.push({ ring, frame: deck, titan: true });
+  }
   const parkGroup = new THREE.Group();
   g.add(parkGroup);
-  const bays = [[-11.5, -17], [7.5, -18]];
-  for (const [x, z] of bays) {
-    const frame = new THREE.Group();
-    frame.add(box(0.7, 12, 0.7, steel, -3.6, FLOOR + 6, -2.4), box(0.7, 12, 0.7, steel, 3.6, FLOOR + 6, -2.4), box(7.9, 0.7, 0.7, steel, 0, FLOOR + 12, -2.4));
-    const num = sign(x < 0 ? 'BAY 02' : 'BAY 03', 3, 1.1, '#1b1b22', '#5fe1ff');
-    num.position.set(0, FLOOR + 11, -2); frame.add(num);
-    frame.position.set(x, 0, z);
-    finish(frame);
-    g.add(frame);
+  const spots = new Map(); // uid -> { x, y, z, h } in the set's own space
+  let parkedKey = '', selected = null;
+  function nameTag(text, col) {
+    const t = canvasTex(512, 112, (c, w, h) => {
+      c.fillStyle = 'rgba(10,14,26,0.88)'; c.fillRect(0, 0, w, h);
+      c.fillStyle = col; c.fillRect(0, h - 10, w, 10);
+      let size = 64; c.font = `${size}px "Russo One", Impact, sans-serif`;
+      while (c.measureText(text).width > w - 30 && size > 24) { size -= 4; c.font = `${size}px "Russo One", Impact, sans-serif`; }
+      c.fillStyle = '#ffffff'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(text, w / 2, h / 2 - 3);
+    });
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 1.14), t ? new THREE.MeshBasicMaterial({ map: t, transparent: true }) : glow(0x5fe1ff, 1));
+    m.userData.noOutline = true; m.userData.noShadow = true;
+    return m;
   }
-  let parkedKey = '';
-  function park(list, accent) {
-    const key = list.slice(0, bays.length).map(m => m.uid + m.chassis + JSON.stringify(m.parts) + JSON.stringify(m.paint)).join('|');
+  // list: the squad's regular mechs in order; titan: the squad's Titan or null.
+  function park(list, accent, titan) {
+    const all = list.slice(0, BAYS.length).map((d, i) => [d, BAYS[i], false]);
+    if (titan) all.push([titan, TITAN, true]);
+    const key = all.map(([m, , big]) => m.uid + big + m.chassis + m.name + JSON.stringify(m.parts) + JSON.stringify(m.paint)).join('|') + accent;
     if (key === parkedKey) return;
     parkedKey = key;
     for (const c of [...parkGroup.children]) {
       parkGroup.remove(c);
-      c.traverse(o => { if (o.material && !o.userData.outline && !Array.isArray(o.material)) o.material.dispose?.(); });
+      c.traverse(o => { if (o.material && !o.userData.outline && !Array.isArray(o.material)) { o.material.map?.dispose?.(); o.material.dispose?.(); } });
     }
-    list.slice(0, bays.length).forEach((d, i) => {
+    spots.clear();
+    for (const [d, b, big] of all) {
       const m = buildMech(d.chassis, { team: 'ally', accent, parts: d.parts, paint: d.paint });
       m.ring.visible = false;
-      const big = (CHASSIS[d.chassis]?.scale || 1) > 2;
-      m.root.scale.setScalar((big ? 10 : 8) / 5.6);
-      m.root.position.set(bays[i][0], 0, bays[i][1]);
-      m.root.rotation.y = Math.PI + (i ? 0.35 : -0.35);
+      const sc = big ? 15 / 5.6 : Math.min(1.5, (CHASSIS[d.chassis]?.scale || 1)) * 1.3;
+      m.root.scale.setScalar(sc);
+      const lift = (d.parts?.legs === 'flight' ? 1.2 : d.parts?.legs === 'hover' ? 0.6 : 0) * (big ? 1.8 : 1);
+      const y = (big ? b.y : 0.3) + lift;
+      m.root.position.set(b.x, y, b.z);
+      m.root.rotation.y = b.rot;
       parkGroup.add(m.root);
-    });
+      const h = m.height * sc + y;
+      const tag = nameTag(d.name || CHASSIS[d.chassis].name, big ? '#ff7a1a' : '#5fe1ff');
+      tag.position.set(b.x, h + 1.6, b.z + 0.5);
+      tag.rotation.y = -VIEW_YAW;
+      parkGroup.add(tag);
+      spots.set(d.uid, { x: b.x, y, z: b.z, h: h - y, top: h, big });
+    }
+    mark(selected);
+  }
+  function mark(uid) {
+    selected = uid;
+    const s = uid && spots.get(uid);
+    beam.visible = !!s;
+    if (s) { beam.position.set(s.x, FLOOR + 7.5 + (s.big ? 4 : 0), s.z); beam.scale.setScalar(s.big ? 1.8 : 1); }
+  }
+  // Where a squad mech stands, in world space, for the camera.
+  function spotOf(uid) {
+    const s = spots.get(uid);
+    if (!s) return null;
+    const v = new THREE.Vector3(s.x, s.y, s.z).applyAxisAngle(new THREE.Vector3(0, 1, 0), VIEW_YAW);
+    return { pos: v, h: s.h, top: s.top, big: s.big };
   }
 
   let t = 0;
@@ -241,9 +281,9 @@ export function buildHangar() {
     t += dt;
     const on = Math.sin(t * 4) > 0;
     beacons.forEach((b, i) => { b.visible = i ? on : !on; });
-    beam.material.opacity = 0.055 + Math.sin(t * 1.3) * 0.01;
+    beam.material.opacity = 0.06 + Math.sin(t * 3) * 0.02;
   }
-  return { group: root, update, park, fog: [0x1e2640, 40, 110], bg: 0x1e2640 };
+  return { group: root, update, park, mark, spotOf, fog: [0x1e2640, 40, 110], bg: 0x1e2640 };
 }
 
 // ---------------- Mech Workshop ----------------

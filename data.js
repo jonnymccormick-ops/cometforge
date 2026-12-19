@@ -43,7 +43,7 @@ export const THEMES = {
 
 // ---------- Mech frames (chassis) ----------
 // hp, speed and size are for a mech with no upgrades. Titans are 4x the
-// size and 4x the stats of a medium mech, and take 2 of the 5 squad slots.
+// size and 4x the stats of a medium mech. A squad has 5 mech slots plus 1 Titan slot.
 export const CHASSIS = {
   sprocket:   { name: 'Sprocket',   cls: 'Light',  hp: 90,  speed: 12,  scale: 0.9,  slots: 1, cost: 0,    salvage: 0,  dmg: 1 },
   swiftwing:  { name: 'Swiftwing',  cls: 'Light',  hp: 105, speed: 14,  scale: 0.95, slots: 1, cost: 450,  salvage: 0,  dmg: 1 },
@@ -281,6 +281,7 @@ export function fillSave(s) {
     m.paint = Object.assign({}, PAINTS[0], m.paint);
     if (!m.name) m.name = CHASSIS[m.chassis].name;
   }
+  fixSquad(s);
   return s;
 }
 export function writeSave(s) {
@@ -288,13 +289,34 @@ export function writeSave(s) {
 }
 export function clearSave() { try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* ignore */ } }
 
-export function squadSlots(save) {
-  let n = 0;
+export const SQUAD_MECHS = 5, SQUAD_TITANS = 1;
+export const isTitan = (m) => CHASSIS[m.chassis]?.cls === 'Titan';
+// How many regular mechs and Titans are in the squad.
+export function squadCounts(save) {
+  let mechs = 0, titans = 0;
   for (const uid of save.squad) {
     const m = save.mechs.find(x => x.uid === uid);
-    if (m) n += CHASSIS[m.chassis].slots;
+    if (m) { if (isTitan(m)) titans++; else mechs++; }
   }
-  return n;
+  return { mechs, titans };
+}
+export function canJoinSquad(save, m) {
+  const c = squadCounts(save);
+  return isTitan(m) ? c.titans < SQUAD_TITANS : c.mechs < SQUAD_MECHS;
+}
+// Keeps the squad within 5 mechs and 1 Titan, regular mechs first.
+export function fixSquad(save) {
+  const seen = new Set(), mechs = [], titans = [];
+  for (const uid of save.squad || []) {
+    const m = save.mechs.find(x => x.uid === uid);
+    if (!m || seen.has(uid)) continue;
+    seen.add(uid);
+    if (isTitan(m)) { if (titans.length < SQUAD_TITANS) titans.push(uid); }
+    else if (mechs.length < SQUAD_MECHS) mechs.push(uid);
+  }
+  save.squad = mechs.concat(titans);
+  if (!save.squad.length && save.mechs.length) save.squad = [save.mechs[0].uid];
+  return save;
 }
 
 export function worldUnlocked(save, i) {
