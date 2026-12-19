@@ -5,7 +5,7 @@ import { diffOf,
   CLANS, CHASSIS, WEAPONS, STRIKES, GRID, CELL, HALF, MAX_H,
   mechStats, makeEnemyMech,
 } from './data.js';
-import { buildMech, buildDrone, buildPickup } from './models.js';
+import { buildMech, buildDrone, buildPickup, buildStructure } from './models.js';
 import { GFX, solid, glow as glowMat, glowColor, toonColor, boxGeo, outlineMat, skyDome, groundTexture, useEnv, castShadows } from './gfx.js';
 
 const V = () => new THREE.Vector3();
@@ -18,6 +18,8 @@ const BLOCK_HP = 30;
 function rand(a, b) { return a + Math.random() * (b - a); }
 function angleDiff(a, b) { let d = b - a; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return d; }
 // Dangers that fall on some worlds: how often, how big and the warning colour.
+export const BOSS_MOVES = { stomp: 'Mega Stomp', missiles: 'Missile Swarm', warp: 'Teleport', gravity: 'Gravity Pull', firestorm: 'Firestorm', freeze: 'Deep Freeze', guard: 'Thorn Armour' };
+
 const HAZARD_STRIKES = {
   bolt:   { every: [2, 3.5], r: 6,  color: 0xffe066 },
   meteor: { every: [2.4, 4], r: 7,  color: 0xff7a1a },
@@ -249,7 +251,7 @@ export class Battle {
     this.pickups = [];
     this.warnings = [];
     this.tally = { credits: 0, salvage: 0, blocks: 0, kills: 0, lost: 0, strikes: 0, bossDown: false };
-    this.strikeCharge = mission.kind === 'boss' ? 50 : 0;
+    this.strikeCharge = mission.strikeStart ?? (mission.kind === 'boss' ? 50 : 0);
     this.skillCd = 3;
     this.camYaw = Math.PI; // facing north (towards -z) is yaw 0; we start looking north
     this.camYaw = 0;
@@ -260,10 +262,14 @@ export class Battle {
     this.stormTimer = 3;
     this.enemySkillTimer = 12;
     this.diff = diffOf(save);
+    this.radio = (ev, name) => this.hooks.radio?.(ev, name);
     this.enemyDmg = (mission.enemyDmg ?? 0.75) * this.diff.dmg;
 
     this.buildWorld();
     this.spawnSquads();
+    this.setupObjective();
+    setTimeoutLike(this, 1.2, () => this.radio(this.obj ? this.obj.kind : mission.kind === 'boss' ? 'bossfight' : 'start', mission.boss?.name));
+    if (mission.enemies.some(e => !e.boss && CHASSIS[e.chassis]?.cls === 'Titan')) setTimeoutLike(this, 7, () => this.radio('titan'));
     this.drone = { mesh: buildDrone(), pos: V(), zapCd: 1, magnet: 9 + 6 * (save.drone?.magnet || 0), zap: save.drone?.zapper || 0 };
     this.scene.add(this.drone.mesh);
     this.drone.pos.copy(this.player.pos).add(new THREE.Vector3(2, 8, 2));
@@ -437,7 +443,7 @@ export class Battle {
     const boss = o.boss;
     const st = mechStats(data);
     const model = buildMech(data.chassis, { team: team ? 'enemy' : 'ally', accent: o.accent, parts: data.parts, paint: team ? null : data.paint, boss: boss ? boss.color : null });
-    const scale = boss ? 5.5 : st.scale;
+    const scale = boss ? (boss.scale || 5.5) : st.scale;
     const hp = boss ? boss.hp * (this.mission.bossHpMult || 1) * (this.diff?.bossHp || 1) : st.hp;
     const m = {
       id: this.mechs.length, team, data, model, stats: st, clan: o.clan,
@@ -452,6 +458,7 @@ export class Battle {
       scale, radius: model.radius * scale, height: model.height * scale, isBoss: !!boss, boss: boss ? { stomp: 4, volley: 6 } : null,
       ai: { think: 0, target: null, strafe: Math.random() < 0.5 ? 1 : -1, flip: rand(2, 5) }, phase: Math.random() * 6,
     };
+    if (boss) m.boss.special = 6; if (boss) m.bossInfo = boss;
     // Enemy Titans and bosses hit a bit softer than yours, so battles stay fair for a young pilot.
     if (boss) m.dmgMult = 2.5; else m.dmgMult = st.dmgMult * (team && st.titan ? 0.6 : 1);
     if (st.titan || boss) m.titan = true;
@@ -487,13 +494,22 @@ export class Battle {
     this.particles.update(dt);
     if (this.state === 'play') {
       this.skillCd = Math.max(0, this.skillCd - dt);
+      this.skill2Cd = Math.max(0, (this.skill2Cd || 0) - dt);
+      this.dashCd = Math.max(0, (this.dashCd || 0) - dt);
+      this.bubbleCd = Math.max(0, (this.bubbleCd || 0) - dt);
       this.enemySkills(dt);
+      this.updateObjective(dt);
+      if (this.strikeCharge >= 100 && !this.saidStrike) { this.saidStrike = true; this.radio('strike'); }
+      if (this.strikeCharge < 100) this.saidStrike = false;
+      const p = this.player;
+      if (p.alive && p.hp / p.maxHp < 0.3 && this.time > (this.saidLow || 0)) { this.saidLow = this.time + 25; this.radio('low'); }
     }
+    this.updateBubble(dt);
     this.updateCamera(dt);
     this.updateAim();
   }
 
-  allies() { return this.mechs.filter(m => m.team === 0); }
+  allies() { return this.mechs.filter(m => m.team === 0 && !m.structure); }
   enemiesOf(team) { return this.mechs.filter(m => m.team !== team && m.alive); }
 
   handleInput(dt, inp) {
@@ -514,6 +530,9 @@ export class Battle {
     const wantFire = inp.fire || (inp.autoFire && this.assist);
     if (wantFire && p.frozen <= 0) this.tryFire(p, this.aimPoint, this.assist);
     if (inp.skill) { inp.skill = false; this.useSkill(p); }
+    if (inp.skill2) { inp.skill2 = false; this.useSkill2(p); }
+    if (inp.dash) { inp.dash = false; this.dash(); }
+    if (inp.bubble) { inp.bubble = false; this.shieldBubble(); }
     if (inp.strike) { inp.strike = false; this.callStrike(); }
     if (inp.swap) { inp.swap = false; this.swap(); }
   }
@@ -538,6 +557,7 @@ export class Battle {
 
   // ----- Mechs -----
   updateMech(m, dt) {
+    if (m.structure) return this.updateStructure(m, dt);
     const mdl = m.model;
     if (!m.alive) {
       m.deadT += dt;
@@ -614,7 +634,7 @@ export class Battle {
 
     // Animate.
     const root = mdl.root;
-    root.position.set(m.pos.x, m.alt, m.pos.z);
+    root.position.set(m.pos.x, m.alt + (m.hop > 0 ? Math.sin(m.hop / 0.45 * Math.PI) * 3 : 0), m.pos.z);
     mdl.legs.rotation.y = m.heading;
     mdl.torso.rotation.y = m.aim;
     m.phase += dt * sp * (m.stats.speed > 12 ? 0.9 : 0.75) / Math.max(0.6, m.scale * 0.6);
@@ -675,13 +695,14 @@ export class Battle {
       const A = ms[a]; if (!A.alive) continue;
       for (let b = a + 1; b < ms.length; b++) {
         const B = ms[b]; if (!B.alive) continue;
+        if (A.structure && B.structure) continue;
         if (Math.abs(A.alt - B.alt) > Math.max(A.height, B.height)) continue;
         const dx = B.pos.x - A.pos.x, dz = B.pos.z - A.pos.z;
         const min = (A.radius + B.radius) * 0.75;
         const d2 = dx * dx + dz * dz;
         if (d2 < min * min && d2 > 0.0001) {
           const d = Math.sqrt(d2), push = (min - d) / 2;
-          const wa = A.titan && !B.titan ? 0.2 : B.titan && !A.titan ? 1.8 : 1;
+          const wa = A.structure ? 0 : B.structure ? 2 : A.titan && !B.titan ? 0.2 : B.titan && !A.titan ? 1.8 : 1;
           A.pos.x -= dx / d * push * wa; A.pos.z -= dz / d * push * wa;
           B.pos.x += dx / d * push * (2 - wa); B.pos.z += dz / d * push * (2 - wa);
         }
@@ -710,7 +731,7 @@ export class Battle {
         if (!o.alive || o.team === m.team) continue;
         const d = o.pos.distanceTo(m.pos);
         if (o.cloak > 0 && d > 10) continue;
-        const dd = d - (o.isPlayer ? 15 : 0) - (o.titan ? 10 : 0);
+        const dd = d - (o.isPlayer ? 15 : 0) - (o.titan ? 10 : 0) - (o.structure ? 25 : 0);
         if (dd < bd) { bd = dd; best = o; }
       }
       a.target = best && best.pos.distanceTo(m.pos) < 150 ? best : null;
@@ -782,6 +803,18 @@ export class Battle {
         setTimeoutLike(this, k * 0.12, () => this.fireLob(m, target, { dmg: 22 * this.enemyDmg, splash: 5, color: this.mission.boss.color, fire: this.theme.hazard === 'lava' }));
       }
       this.hooks.toast?.(`${m.name} fires a rocket volley!`);
+    }
+    // A boss from the Boss Builder has a special move of its own.
+    const mv = m.bossInfo?.move;
+    if (mv && mv !== 'stomp') {
+      b.special -= dt;
+      if (b.special <= 0 && d < 80) {
+        b.special = 10;
+        const foes = this.enemiesOf(m.team);
+        if (mv === 'freeze') this.doSkill(m, 'frostwake');
+        else this.kindSkill(m, { kind: mv, color: m.bossInfo.color, name: m.name }, foes, 2.5);
+        this.hooks.toast?.(`${m.name} uses ${BOSS_MOVES[mv] || 'a special move'}!`);
+      }
     }
   }
 
@@ -987,6 +1020,8 @@ export class Battle {
     // The strike meter fills from your squad's hits, but not while a strike is landing.
     if (src && src.team === 0 && this.state === 'play' && this.time > (this.strikeQuiet || 0)) this.strikeCharge = Math.min(100, this.strikeCharge + dmg * (src.isPlayer ? 0.22 : 0.08) * (src.stats?.charge || 1));
     if (o.guard > 0) dmg *= 0.45;
+    if (o.bubble > 0) { this.particles.burst(o.pos.x, o.alt + o.height * 0.5, o.pos.z, 2, 4, 0x5fe1ff, 0.3, 0.3); return; }
+    if (o.structure) o.hitT = 0.1;
     o.shieldWait = 3;
     const s = Math.min(o.shield, dmg);
     o.shield -= s;
@@ -997,6 +1032,16 @@ export class Battle {
   }
 
   kill(o, src) {
+    if (o.structure) {
+      o.alive = false; o.hp = 0;
+      this.explode(o.pos.x, 3, o.pos.z, 10, 0, 0, null, o, 0xffa040);
+      this.hooks.sfx?.('bigboom');
+      this.hooks.toast?.(`The ${o.name} was destroyed!`);
+      this.radio?.('lost', o.name);
+      o.model.root.visible = false;
+      this.finish(false);
+      return;
+    }
     o.alive = false; o.hp = 0; o.deadT = 0;
     this.explode(o.pos.x, o.alt + o.height * 0.4, o.pos.z, Math.max(4, o.radius * 1.4), 0, o.team, null, o, 0xffa040);
     this.particles.burst(o.pos.x, o.alt + o.height * 0.5, o.pos.z, 16, 9, 0x8a8f99, 0.8 * Math.min(3, o.scale), 1.2);
@@ -1007,10 +1052,12 @@ export class Battle {
       for (let k = 0; k < sal; k++) this.dropPickup('salvage', 1, o.pos, o.radius);
       for (let k = 0; k < (o.isBoss ? 10 : o.titan ? 6 : 3); k++) this.dropPickup('cash', 15, o.pos, o.radius);
       if (o.isBoss) { this.tally.bossDown = true; this.hooks.toast?.(`${o.name} is down!`); }
-      if (!this.enemiesOf(0).length) this.finish(true);
+      if (!this.enemiesOf(0).length) this.allEnemiesDown();
+      else if (o.isBoss) this.radio?.('bossdown', o.name);
     } else {
       this.tally.lost++;
       this.hooks.toast?.(`${o.name} powered down. The tow crew will bring it home.`);
+      this.radio?.('down', o.name);
       if (o.isPlayer) setTimeoutLike(this, 1.2, () => { if (!this.player.alive) this.swap(); });
       if (!this.allies().some(m => m.alive)) this.finish(false);
     }
@@ -1019,8 +1066,222 @@ export class Battle {
   finish(won) {
     if (this.state !== 'play') return;
     this.state = won ? 'won' : 'lost';
+    this.radio(won ? 'win' : 'lose');
     this.endTimer = 0;
     this.hooks.sfx?.(won ? 'win' : 'lose');
+  }
+
+  // ----- Missions with goals: defend, escort, beacons, boss rush -----
+  setupObjective() {
+    const mi = this.mission, k = mi.kind;
+    this.obj = null;
+    this.spawnLeft = [];
+    if (!['defend', 'escort', 'beacons', 'rush'].includes(k)) return;
+    const st = mi.map.start;
+    const hpMul = this.diff.taken < 1 ? 1.4 : 1;
+    if (k === 'defend') {
+      const [i, j] = this.freeSpot(st.i, st.j - 4);
+      const s = this.addStructure('dropship', cellCentre(i), cellCentre(j), 900 * hpMul, 'Mothership lander', 7, 9);
+      this.obj = { kind: k, s, wave: 1, waves: mi.waves || 3, next: 0 };
+    } else if (k === 'escort') {
+      const [i, j] = this.freeSpot(st.i, st.j - 3);
+      const s = this.addStructure('convoy', cellCentre(i), cellCentre(j), 800 * hpMul, 'supply convoy', 3.6, 5);
+      this.obj = { kind: k, s, startZ: s.pos.z, endZ: -HALF + CELL * 3, reinforce: 22 };
+    } else if (k === 'beacons') {
+      const spots = [[8, 12], [GRID - 9, 16], [Math.floor(GRID / 2), 5]];
+      const beacons = spots.map(([i0, j0]) => {
+        const [i, j] = this.freeSpot(i0, j0);
+        return this.addBeacon(cellCentre(i), cellCentre(j));
+      });
+      this.obj = { kind: k, beacons, reinforce: 20 };
+    } else if (k === 'rush') {
+      this.obj = { kind: k, bosses: (mi.rush || []).slice(), done: 0, total: (mi.rush || []).length, next: 0.5 };
+    }
+  }
+
+  addStructure(type, x, z, hp, name, radius, height) {
+    const root = buildStructure(type);
+    root.position.set(x, 0, z);
+    this.scene.add(root);
+    castShadows(root, false);
+    const beam = new THREE.Mesh(this.beamGeo, glowMat(0x5fe1ff, 1.5, { transparent: true, opacity: 0.35, depthWrite: false }));
+    beam.scale.set(0.6, 60, 0.6); beam.userData.noShadow = true;
+    root.add(beam);
+    const s = { id: this.mechs.length, team: 0, structure: type, name, model: { root }, pos: new THREE.Vector3(x, 0, z), vel: V(), alt: 0,
+      hp, maxHp: hp, shield: 0, maxShield: 0, shieldWait: 0, alive: true, radius, height, scale: 1, cloak: 0, frozen: 0, slow: 0, burn: 0, burnDps: 0,
+      ai: { target: null }, stats: {}, data: {}, weapon: WEAPONS.blaster, guard: 0, hitT: 0 };
+    this.mechs.push(s);
+    return s;
+  }
+
+  addBeacon(x, z) {
+    const g = new THREE.Group();
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.6, 1, 16), solid(0x3a4458));
+    base.position.y = 0.5; g.add(base);
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 7, 8), solid(0x8a94a8)); pole.position.y = 4; g.add(pole);
+    const lampMat = glowMat(0xff3b30, 2);
+    const lamp = new THREE.Mesh(this.sphereGeo, lampMat); lamp.scale.setScalar(1); lamp.position.y = 8; g.add(lamp);
+    const ring = new THREE.Mesh(this.ringGeo, glowMat(0xffffff, 1.2, { transparent: true, opacity: 0.6, side: THREE.DoubleSide }));
+    ring.scale.setScalar(9); ring.position.y = 0.15; g.add(ring);
+    const beam = new THREE.Mesh(this.beamGeo, glowMat(0xff3b30, 1.4, { transparent: true, opacity: 0.3, depthWrite: false }));
+    beam.scale.set(0.5, 70, 0.5); g.add(beam);
+    g.position.set(x, 0, z);
+    this.scene.add(g);
+    return { x, z, g, lampMat, beam, ring, p: 0, done: false };
+  }
+
+  updateStructure(s, dt) {
+    s.hitT = Math.max(0, (s.hitT || 0) - dt);
+    if (!s.alive) return;
+    if (s.structure === 'convoy' && this.state === 'play') {
+      // The convoy rolls north when no enemy is right next to it, and smashes through buildings.
+      const near = this.enemiesOf(0).some(o => o.pos.distanceTo(s.pos) < 14);
+      const sp = near ? 1.2 : 3.4;
+      const nz = s.pos.z - sp * dt;
+      const r = 2.5;
+      for (let i = cellOf(s.pos.x - r); i <= cellOf(s.pos.x + r); i++) for (let j = cellOf(nz - r); j <= cellOf(nz + r); j++) {
+        if (this.blocks.height(i, j) > 0 && this.blocks.crush(i, j)) { this.hooks.sfx?.('crunch'); this.shake(0.15, s.pos.x, s.pos.z); }
+      }
+      s.pos.z = nz;
+      s.model.root.position.set(s.pos.x, 0, s.pos.z);
+      for (const w of s.model.root.userData.wheels || []) w.rotation.x -= sp * dt;
+    }
+  }
+
+  allEnemiesDown() {
+    const o = this.obj;
+    if (!o) return this.finish(true);
+    if (o.kind === 'defend') {
+      if (o.wave >= o.waves) return this.finish(true);
+      o.next = 4;
+      this.hooks.toast?.(`Wave ${o.wave} cleared! Next wave coming...`);
+      this.radio?.('wave');
+    } else if (o.kind === 'rush') {
+      if (!o.bosses.length) return this.finish(true);
+      o.next = 3;
+      this.hooks.toast?.(`Boss ${o.done} of ${o.total} down! The next one is coming.`);
+    }
+  }
+
+  spawnEnemy(spec, i0, j0) {
+    const [i, j] = this.freeSpot(i0, j0);
+    const clan = this.theme.clan, accent = CLANS[clan].color;
+    const m = makeEnemyMech(spec);
+    const e = this.addMech(m, 1, cellCentre(i), cellCentre(j), { accent, clan, boss: spec.boss || null });
+    if (spec.boss) e.name = spec.boss.name;
+    this.particles.burst(e.pos.x, 3, e.pos.z, 16, 8, 0xff3b30, 0.6, 0.6);
+    return e;
+  }
+
+  // A fresh group of enemies, about as strong as the opening group.
+  reinforce(n) {
+    const pool = this.mission.enemies.filter(e => !e.boss && CHASSIS[e.chassis]?.cls !== 'Titan');
+    if (!pool.length) return;
+    const side = Math.random() < 0.5 ? 4 : GRID - 5;
+    for (let k = 0; k < n; k++) this.spawnEnemy(pool[(k + Math.floor(this.time)) % pool.length], side + rand(-2, 2) | 0, 2 + k * 2);
+  }
+
+  updateObjective(dt) {
+    const o = this.obj;
+    if (!o) return;
+    if (o.kind === 'defend' && o.next > 0) {
+      o.next -= dt;
+      if (o.next <= 0) {
+        o.wave++;
+        const n = Math.min(10, Math.round(this.mission.enemies.length * (0.8 + o.wave * 0.25)));
+        this.reinforce(n);
+        if (o.wave === o.waves && this.mission.waveTitan) this.spawnEnemy({ chassis: 'skybreaker', weapon: 'rocket', lvl: 1 }, GRID / 2, 2);
+        this.hooks.toast?.(`Wave ${o.wave} of ${o.waves}!`);
+        this.hooks.sfx?.('alarm');
+      }
+    } else if (o.kind === 'escort') {
+      if (o.s.alive && o.s.pos.z <= o.endZ) { this.hooks.toast?.('The convoy made it through!'); this.radio?.('safe'); return this.finish(true); }
+      o.reinforce -= dt;
+      if (o.reinforce <= 0) { o.reinforce = 24; this.reinforce(3); this.radio?.('more'); }
+    } else if (o.kind === 'beacons') {
+      for (const bc of o.beacons) {
+        if (bc.done) continue;
+        const friend = this.allies().some(m => m.alive && Math.hypot(m.pos.x - bc.x, m.pos.z - bc.z) < 9 + m.radius * 0.5);
+        const foe = this.enemiesOf(0).some(m => Math.hypot(m.pos.x - bc.x, m.pos.z - bc.z) < 9 + m.radius * 0.5);
+        if (friend && !foe) bc.p = Math.min(1, bc.p + dt / 5);
+        bc.ring.material.color.setHex(friend && !foe ? 0x5fe1ff : foe ? 0xff3b30 : 0xffffff);
+        if (bc.p >= 1) {
+          bc.done = true;
+          bc.lampMat.color.copy(glowColor(0x5fe1ff, 2)); bc.beam.material.color.copy(glowColor(0x5fe1ff, 1.4));
+          this.hooks.toast?.(`Beacon captured! ${o.beacons.filter(x => x.done).length} of ${o.beacons.length}`);
+          this.hooks.sfx?.('medal');
+        }
+      }
+      if (o.beacons.every(x => x.done)) { this.radio?.('safe'); return this.finish(true); }
+      o.reinforce -= dt;
+      if (o.reinforce <= 0) { o.reinforce = 22; this.reinforce(3); this.radio?.('more'); }
+    } else if (o.kind === 'rush' && o.next > 0) {
+      o.next -= dt;
+      if (o.next <= 0 && o.bosses.length) {
+        const bs = o.bosses.shift();
+        o.done++;
+        this.mission.boss = bs.boss;
+        this.spawnEnemy({ chassis: bs.chassis, weapon: bs.weapon, lvl: bs.lvl, boss: bs.boss }, 20, 4);
+        for (let k = 0; k < 2; k++) this.spawnEnemy({ chassis: 'bulwark', weapon: 'blaster', lvl: bs.lvl }, 14 + k * 12, 4);
+        this.hooks.toast?.(`Boss ${o.done} of ${o.total}: ${bs.boss.name}!`);
+        this.radio?.('boss', bs.boss.name);
+        this.hooks.sfx?.('alarm');
+      }
+    }
+  }
+
+  objectiveText() {
+    const o = this.obj;
+    if (!o) return null;
+    const pct = (s) => Math.max(0, Math.round(s.hp / s.maxHp * 100)) + '%';
+    if (o.kind === 'defend') return `Wave ${o.wave} of ${o.waves} · Lander ${pct(o.s)}`;
+    if (o.kind === 'escort') return `Convoy ${Math.round(Math.min(1, (o.startZ - o.s.pos.z) / (o.startZ - o.endZ)) * 100)}% there · Armour ${pct(o.s)}`;
+    if (o.kind === 'beacons') { const n = o.beacons.filter(x => x.done).length, cur = o.beacons.find(x => !x.done && x.p > 0); return `Beacons ${n} of ${o.beacons.length}` + (cur ? ` · capturing ${Math.round(cur.p * 100)}%` : ''); }
+    if (o.kind === 'rush') return `Boss rush: ${o.done} of ${o.total}`;
+    return null;
+  }
+
+  // ----- Mech moves: jump-jet dash and shield bubble -----
+  dash() {
+    const p = this.player;
+    if ((this.dashCd || 0) > 0 || !p.alive || this.state !== 'play' || p.frozen > 0) return false;
+    this.dashCd = 3.5;
+    const dir = p.moveDir ? p.moveDir.clone() : forward(this.camYaw, V());
+    dir.setY(0).normalize();
+    const dist = 16;
+    for (let k = 0; k < 8; k++) this.moveMech(p, dir.x * dist / 8, dir.z * dist / 8);
+    p.vel.set(dir.x * 18, 0, dir.z * 18);
+    p.hop = 0.45;
+    this.particles.burst(p.pos.x, p.alt + 1, p.pos.z, 18, 8, 0x9fe8ff, 0.5, 0.5);
+    this.hooks.sfx?.('swap');
+    return true;
+  }
+
+  shieldBubble() {
+    const p = this.player;
+    if ((this.bubbleCd || 0) > 0 || !p.alive || this.state !== 'play') return false;
+    this.bubbleCd = 16;
+    p.bubble = 4.5;
+    if (!this.bubbleMesh) {
+      this.bubbleMesh = new THREE.Mesh(this.sphereGeo, glowMat(0x5fe1ff, 1.2, { transparent: true, opacity: 0.25, depthWrite: false, side: THREE.DoubleSide }));
+      this.bubbleMesh.userData.noShadow = true;
+      this.scene.add(this.bubbleMesh);
+    }
+    this.hooks.sfx?.('heal');
+    return true;
+  }
+
+  updateBubble(dt) {
+    for (const m of this.mechs) if (m.bubble > 0) m.bubble = Math.max(0, m.bubble - dt);
+    for (const m of this.mechs) if (m.hop > 0) m.hop = Math.max(0, m.hop - dt);
+    const p = this.player, bm = this.bubbleMesh;
+    if (!bm) return;
+    bm.visible = p.bubble > 0 && p.alive;
+    if (bm.visible) {
+      bm.position.set(p.pos.x, p.alt + p.height * 0.5, p.pos.z);
+      bm.scale.setScalar(Math.max(p.radius, p.height * 0.6) * 1.25 * (1 + Math.sin(this.time * 12) * 0.02));
+      bm.material.opacity = 0.18 + (p.bubble < 1 ? Math.sin(this.time * 30) * 0.1 : 0.08);
+    }
   }
 
   // ----- Clan skills -----
@@ -1028,6 +1289,15 @@ export class Battle {
     if (this.skillCd > 0 || !m.alive || this.state !== 'play') return false;
     const clan = this.save.clan || 'thornroot';
     this.skillCd = CLANS[clan].cooldown;
+    this.doSkill(m, clan);
+    return true;
+  }
+
+  // A second skill borrowed from a clan you beat.
+  useSkill2(m) {
+    const clan = this.save.allyClan;
+    if (!clan || !CLANS[clan] || (this.skill2Cd || 0) > 0 || !m.alive || this.state !== 'play') return false;
+    this.skill2Cd = CLANS[clan].cooldown || 20;
     this.doSkill(m, clan);
     return true;
   }
@@ -1112,7 +1382,7 @@ export class Battle {
       this.ringFx(m.pos.x, m.pos.z, 30, 0.8, c.color);
       for (const o of foes) {
         const d = o.pos.distanceTo(m.pos);
-        if (!o.alive || d > 30 + o.radius || o.isBoss) continue;
+        if (!o.alive || d > 30 + o.radius || o.isBoss || o.structure) continue;
         const pull = Math.max(0, d - m.radius - o.radius - 4) * 0.45;
         const dir = tmp1.copy(m.pos).sub(o.pos).setY(0).normalize();
         this.moveMech(o, dir.x * pull, dir.z * pull);
@@ -1565,11 +1835,12 @@ export class Battle {
   // ----- Info for the screen -----
   hud() {
     const p = this.player;
-    const boss = this.mechs.find(m => m.isBoss);
+    const boss = this.mechs.find(m => m.isBoss && m.alive) || this.mechs.find(m => m.isBoss);
     return {
       name: p.name, hp: p.hp, maxHp: p.maxHp, shield: p.shield, maxShield: p.maxShield,
       skill: CLANS[this.save.clan || 'thornroot'].skill, skillCd: this.skillCd, skillMax: CLANS[this.save.clan || 'thornroot'].cooldown,
-      strike: this.strikeCharge, enemies: this.enemiesOf(0).length,
+      strike: this.strikeCharge, enemies: this.enemiesOf(0).length, obj: this.objectiveText(),
+      dashCd: this.dashCd || 0, bubbleCd: this.bubbleCd || 0, skill2Cd: this.skill2Cd || 0,
       boss: boss ? { name: boss.name, hp: boss.hp, max: boss.maxHp } : null,
       credits: this.tally.credits, salvage: this.tally.salvage,
       squad: this.allies().map(m => ({ name: m.name, frac: m.hp / m.maxHp, alive: m.alive, active: m === p })),
@@ -1579,7 +1850,8 @@ export class Battle {
 
   radar() {
     const p = this.player;
-    return { yaw: this.camYaw, blips: this.mechs.filter(m => m.alive).map(m => ({ x: m.pos.x - p.pos.x, z: m.pos.z - p.pos.z, team: m.team, me: m === p, boss: m.isBoss, cloak: m.cloak > 0 })),
+    const objs = (this.obj?.beacons || []).filter(b => !b.done).map(b => ({ x: b.x - p.pos.x, z: b.z - p.pos.z, team: 0, obj: true }));
+    return { yaw: this.camYaw, blips: this.mechs.filter(m => m.alive).map(m => ({ x: m.pos.x - p.pos.x, z: m.pos.z - p.pos.z, team: m.team, me: m === p, boss: m.isBoss, cloak: m.cloak > 0, obj: !!m.structure })).concat(objs),
       loot: this.pickups.map(k => ({ x: k.pos.x - p.pos.x, z: k.pos.z - p.pos.z, type: k.type })) };
   }
 

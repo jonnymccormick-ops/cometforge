@@ -275,3 +275,43 @@ export function buildPickup(type) {
   }
   return new THREE.Mesh(pickupGeo[type], pickupMat[type]);
 }
+
+// Mission objects: the Mothership lander you defend and the convoy you escort.
+export function buildStructure(type) {
+  const g = new THREE.Group();
+  const hull = metal(0xc9d0dc), dark = metal(0x2a3248, { roughness: 0.5 }), orange = metal(0xff7a1a, { roughness: 0.45 });
+  const glow = glowMat(0x5fe1ff, 1.6), red = glowMat(0xff3b30, 2);
+  if (type === 'dropship') {
+    const body = part(box(10, 4, 14), hull, 0, 4.5, 0, g);
+    part(box(10.4, 0.6, 14.4), orange, 0, 2.6, 0, g);
+    part(box(6, 2.6, 8), hull, 0, 7.6, 1, g);
+    part(box(5, 1, 0.3), glow, 0, 7.8, -3.1, g);
+    for (const s of [-1, 1]) {
+      part(box(5, 0.8, 8), hull, s * 7, 5, 1, g);
+      part(cyl(1.3, 1.6, 3, 12), dark, s * 8.5, 5, 5, g).rotation.x = Math.PI / 2;
+      part(cyl(1.1, 1.1, 0.3, 12), glow, s * 8.5, 5, 6.6, g).rotation.x = Math.PI / 2;
+      for (const z of [-5, 5]) part(box(0.6, 3, 0.6), dark, s * 4, 1.5, z, g);
+      part(sphere(0.35), red, s * 9.4, 5.6, -2, g);
+    }
+    part(box(4, 0.4, 5), dark, 0, 0.6, -8.4, g).rotation.x = 0.35;
+    void body;
+  } else {
+    // Armoured six-wheel convoy truck pulling a cargo pod.
+    part(box(4.6, 2.4, 6.5), hull, 0, 2.4, -1.5, g);
+    part(box(4.2, 1.6, 2.6), hull, 0, 4.2, -3.2, g);
+    part(box(3.6, 0.7, 0.2), glow, 0, 4.4, -4.55, g);
+    part(box(4.8, 3.2, 6), orange, 0, 3, 5.2, g);
+    part(box(5, 0.4, 6.2), dark, 0, 4.7, 5.2, g);
+    const wheels = [];
+    for (const z of [-3.6, -0.5, 4.2]) for (const s of [-1, 1]) {
+      const w = part(cyl(1.1, 1.1, 0.8, 14), dark, s * 2.6, 1.1, z, g);
+      w.rotation.z = Math.PI / 2;
+      wheels.push(w);
+    }
+    part(sphere(0.3), red, 0, 5.2, -2, g);
+    g.userData.wheels = wheels;
+  }
+  addOutlines(g, 0.06);
+  g.add(blobShadow(type === 'dropship' ? 11 : 6));
+  return g;
+}

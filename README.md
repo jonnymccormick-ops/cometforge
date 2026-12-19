@@ -16,6 +16,11 @@ Lead a clan, pick a squad of five mechs, and battle rival clans across the galax
 - **New clans in each sector:** Bramblekin, Rustmaw, Tidecaller, Prismara, Gravlock, Scorchwing, Nullwarden, Solaris and Voidborn, each with its own skill.
 - **Sector unlocks:** new shop weapons (Thorn Needler, Tide Harpoon, Prism Scatter, Gravity Bomb, Nova Lance, Void Swarm), new fusions, and new Mothership specials (EMP Storm, Orbital Hammer, Solar Sweep).
 - **World hazards:** lava pools, slippery ice, snow and lightning storms.
+- **Missions:** after winning a world's battle, Ben can also play Defend the lander (survive the waves), Escort the convoy, Capture the beacons, and, once its boss is beaten, a Boss rush through that sector's bosses.
+- **Clan allies:** beating a world's boss wins its clan over. Pick one in the Hangar to use its skill as a second skill (Q on a keyboard).
+- **Mech moves:** a jump-jet Dash (Shift) and a Shield bubble that blocks all damage for a few seconds (C).
+- **Boss Builder:** in the Map Maker, pick Enemy, then Boss, to design your own Boss Titan: name, size, toughness, weapon, special move and colour.
+- **Music and radio:** a music track for each sector and squad radio chatter with voices. Both can be turned off in Settings.
 - **Difficulty:** Easy (the default), Normal or Hard, in Settings or on the Galaxy screen. Easy has fewer enemies that hit softer and miss more, no enemy Titans in normal battles, weaker bosses and stronger aim help.
 - **Squad of five plus a Titan:** five mech slots and one Titan slot. Drive one mech and swap to any other mid-battle. Titans are four times the size and power. The hangar shows the squad standing in bays 1 to 5 and the Titan on its raised bay.
 - **Clans:** pick one of five clans, each with a secret skill (Vine Repair, Deep Freeze, Chain Lightning, Fire Trail, Cloak).

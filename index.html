@@ -213,6 +213,18 @@ button.ghost{border-color:#3a4a70}
 .ginfo .clanrow{display:flex;gap:8px;align-items:center;font-size:14px}
 .ginfo .clanrow i{width:12px;height:12px;border-radius:50%;display:inline-block}
 @media (max-aspect-ratio:1/1){.ginfo{left:calc(10px + var(--sal));right:calc(10px + var(--sar));width:auto}}
+
+/* Mech moves, ally skill and radio */
+#actions{grid-template-columns:auto auto auto;grid-template-rows:auto auto auto}
+#skill2Btn{grid-column:2;grid-row:1}#bubbleBtn{grid-column:1;grid-row:2}#strikeBtn{grid-column:2;grid-row:2}
+#dashBtn{grid-column:1;grid-row:3}#skillBtn{grid-column:2;grid-row:3}#fireBtn{grid-column:3;grid-row:2/4}
+.act.sm{width:60px;height:60px;font-size:11px;justify-self:center}
+.act.cool{opacity:.55}
+#skill2Btn{border-color:#b48cff}#skill2Btn.ready{border-color:#d9c2ff;box-shadow:0 0 12px rgba(180,140,255,.5)}
+#radio{position:absolute;left:calc(10px + var(--sal));top:calc(84px + var(--sat));max-width:min(360px,60vw);background:rgba(8,14,28,.85);border:1px solid #2c3a5c;border-left:4px solid #5fe1ff;padding:6px 10px;font-size:14px;opacity:0;transform:translateX(-8px);transition:opacity .25s,transform .25s;pointer-events:none}
+#radio.on{opacity:1;transform:none}#radio b{color:#5fe1ff;margin-right:6px;font-family:"Russo One",sans-serif;font-weight:400;letter-spacing:.04em}
+.mrow{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.mrow button{padding:6px 10px;font-size:13px;min-height:36px}
+.allyrow{display:flex;gap:6px;flex-wrap:wrap}.allyrow button{font-size:13px;padding:6px 10px;min-height:36px}
 </style>
 <script type="importmap">
 { "imports": {
@@ -246,11 +258,15 @@ button.ghost{border-color:#3a4a70}
     <div class="wallet"><span class="chip"><i class="c"></i><span id="hudCash">0</span></span><span class="chip"><i class="s"></i><span id="hudSalv">0</span></span></div></div>
   <div class="hudbox" id="squadBar"></div>
   <div class="hudbox" id="actions">
+    <button class="act sm" id="skill2Btn"><span id="skill2Name">Ally</span></button>
+    <button class="act sm" id="bubbleBtn">Shield<br>bubble</button>
     <button class="act" id="strikeBtn">Strike<br><small id="strikePct">0%</small></button>
-    <button class="act" id="fireBtn">FIRE</button>
+    <button class="act sm" id="dashBtn">Dash</button>
     <button class="act" id="skillBtn"><span id="skillName">Skill</span></button>
+    <button class="act" id="fireBtn">FIRE</button>
   </div>
-  <div id="keys">Move: WASD. Aim: mouse. Fire: click or Space. Skill: E. Strike: F. Swap mech: R. Pause: Esc.</div>
+  <div id="radio"><b id="radioWho"></b><span id="radioSay"></span></div>
+  <div id="keys">Move: WASD. Aim: mouse. Fire: click or Space. Skill: E. Ally skill: Q. Dash: Shift. Shield bubble: C. Strike: F. Swap mech: R. Pause: Esc.</div>
   <div id="toasts"></div>
   <div id="turnHint">Turn your iPad sideways to battle.</div>
 </div>

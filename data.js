@@ -323,6 +323,11 @@ export const DRONE = {
 export const MEDALS = [
   { id: 'first_win', name: 'First Victory',    desc: 'Win a battle.' },
   { id: 'explorer',  name: 'Star Explorer',    desc: 'Reach a new sector of space.' },
+  { id: 'guardian',  name: 'Guardian',         desc: 'Win a Defend the lander mission.' },
+  { id: 'convoy',    name: 'Road Warrior',     desc: 'Get a convoy safely across a map.' },
+  { id: 'signal',    name: 'Signal Keeper',    desc: 'Capture all the beacons in a mission.' },
+  { id: 'rushmaster', name: 'Boss Rusher',     desc: 'Win a boss rush.' },
+  { id: 'bossmaker', name: 'Boss Maker',       desc: 'Build your own Boss Titan and beat it.' },
   { id: 'voyager',   name: 'Deep Space Voyager', desc: 'Reach The Void Frontier.' },
   { id: 'wrecker',   name: 'Wrecking Crew',    desc: 'Knock down 100 building blocks.' },
   { id: 'smasher',   name: 'City Smasher',     desc: 'Knock down 1,000 building blocks.' },
@@ -363,7 +368,7 @@ export function newSave() {
     league: newLeague(0, 1),
     progress: Object.fromEntries(WORLDS.map(w => [w.id, { battle: false, boss: false }])),
     medals: {}, stats: { blocks: 0, wins: 0, bosses: 0, salvage: 0, fused: 0, strikes: 0, customPlays: 0, battles: 0 },
-    maps: [null, null, null], sound: true, difficulty: 'easy',
+    maps: [null, null, null], sound: true, music: true, voices: true, allyClan: null, difficulty: 'easy',
   };
 }
 

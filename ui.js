@@ -2,7 +2,7 @@
 // and the main loop.
 import * as THREE from 'three';
 import * as D from './data.js';
-import { Battle } from './battle.js';
+import { Battle, BOSS_MOVES } from './battle.js';
 import { buildMech } from './models.js';
 import { GFX, setGfx, solid, metal, glow as glowMat, skyDome, addOutlines, makeEnv, useEnv, castShadows } from './gfx.js';
 import { buildHangar, buildWorkshop, VIEW_YAW } from './sets.js';
@@ -21,7 +21,7 @@ let screen = 'home';
 let battle = null, paused = false, resultShown = false, battleFrom = 'galaxy';
 let renderer = null;
 const preview = { scene: null, camera: null, mech: null, data: null, spin: 0, mode: 'right' };
-const input = { moveX: 0, moveY: 0, lookDX: 0, lookDY: 0, turn: 0, fire: false, autoFire: false, touch: false, skill: false, strike: false, swap: false };
+const input = { moveX: 0, moveY: 0, lookDX: 0, lookDY: 0, turn: 0, fire: false, autoFire: false, touch: false, skill: false, strike: false, swap: false, skill2: false, dash: false, bubble: false };
 const keys = new Set();
 let hangarLook = null;
 let galaxyFocus = null;
@@ -88,6 +88,112 @@ function sfx(name) {
       case 'medal': [784, 988, 1318].forEach((f, i) => tone(f, 0.25, 'triangle', 0.07, null, i * 0.1)); break;
     }
   } catch (e) { /* sound is optional */ }
+}
+
+// ---------------- Music (made on the fly, a different tune for each sector) ----------------
+const SONGS = [
+  { bpm: 118, root: 110, scale: [0, 3, 5, 7, 10], prog: [0, 0, 3, 4], lead: 'square', arp: 'square', kick: [0, 8], hat: true },          // Cinder Reach
+  { bpm: 108, root: 98, scale: [0, 2, 3, 5, 7, 9, 10], prog: [0, 3, 0, 4], lead: 'triangle', arp: 'triangle', kick: [0, 6, 10], hat: true }, // Verdant Rift
+  { bpm: 134, root: 116.5, scale: [0, 1, 4, 5, 7, 8, 11], prog: [0, 5, 4, 0], lead: 'sawtooth', arp: 'square', kick: [0, 4, 8, 12], hat: true }, // Crimson Expanse
+  { bpm: 96, root: 87.3, scale: [0, 1, 3, 5, 7, 8, 10], prog: [0, 1, 5, 4], lead: 'sine', arp: 'triangle', kick: [0, 10], hat: false },   // Void Frontier
+];
+const music = { timer: null, step: 0, next: 0, song: null, out: null };
+function mNote(freq, t, dur, type, vol) {
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.type = type; o.frequency.setValueAtTime(freq, t);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(music.out); o.start(t); o.stop(t + dur + 0.05);
+}
+function mNoise(t, dur, vol, hp) {
+  if (!noiseBuf) noise(0.01, 0.0001);
+  const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+  s.buffer = noiseBuf; f.type = hp ? 'highpass' : 'lowpass'; f.frequency.value = hp ? 7000 : 1800;
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  s.connect(f).connect(g).connect(music.out); s.start(t); s.stop(t + dur);
+}
+function musicStep(S, step, t) {
+  const bar = Math.floor(step / 16) % S.prog.length, s = step % 16;
+  const deg = S.prog[bar], sc = S.scale;
+  const note = (d, oct = 0) => S.root * Math.pow(2, (sc[((d % sc.length) + sc.length) % sc.length] + 12 * (oct + Math.floor(d / sc.length))) / 12);
+  const spb = 60 / S.bpm / 4;
+  if (S.kick.includes(s)) { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.setValueAtTime(130, t); o.frequency.exponentialRampToValueAtTime(40, t + 0.15); g.gain.setValueAtTime(0.5, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.2); o.connect(g).connect(music.out); o.start(t); o.stop(t + 0.22); }
+  if (s === 4 || s === 12) mNoise(t, 0.15, 0.18, false);
+  if (S.hat && s % 2 === 1) mNoise(t, 0.04, 0.06, true);
+  if ([0, 3, 6, 8, 11, 14].includes(s)) mNote(note(deg, 0), t, spb * 1.8, 'sawtooth', 0.09);
+  if (s % 2 === 0) { const arp = [0, 2, 4, 2, 0, 4, 2, 4][(s / 2) % 8]; mNote(note(deg + arp, 2), t, spb * 1.6, S.arp, 0.035); }
+  // A short tune every other bar.
+  if (Math.floor(step / 16) % 2 === 1 && [0, 4, 6, 10].includes(s)) mNote(note(deg + [4, 3, 2, 0][[0, 4, 6, 10].indexOf(s)], 3), t, spb * 3, S.lead, 0.03);
+}
+function startMusic(sector) {
+  stopMusic();
+  if (!ac || !save?.sound || save.music === false) return;
+  try {
+    music.song = SONGS[Math.min(SONGS.length - 1, Math.max(0, sector))];
+    music.out = ac.createGain(); music.out.gain.value = 0.55; music.out.connect(ac.destination);
+    music.step = 0; music.next = ac.currentTime + 0.15;
+    const spb = 60 / music.song.bpm / 4;
+    music.timer = setInterval(() => {
+      if (!music.out) return;
+      while (music.next < ac.currentTime + 0.3) { musicStep(music.song, music.step, music.next); music.step++; music.next += spb; }
+    }, 90);
+  } catch (e) { stopMusic(); }
+}
+function stopMusic() {
+  if (music.timer) clearInterval(music.timer);
+  music.timer = null;
+  const out = music.out;
+  music.out = null;
+  if (out && ac) { try { out.gain.setTargetAtTime(0.0001, ac.currentTime, 0.2); setTimeout(() => out.disconnect(), 1200); } catch (e) { /* fine */ } }
+}
+
+// ---------------- Squad radio chatter ----------------
+const RADIO = {
+  start: ['All mechs, weapons hot. Let\'s go!', 'Squad ready. Stay together out there!', 'Mothership here. Good hunting, pilot!'],
+  bossfight: ['That\'s {n}! Hit it with everything we\'ve got!', 'Boss Titan ahead. Watch for its stomp!'],
+  defend: ['Protect the lander! Don\'t let them reach it!', 'Hold the line, squad. The lander is counting on us.'],
+  escort: ['Convoy\'s rolling. Keep them off it!', 'Stay close to the convoy, it\'s our ride home.'],
+  beacons: ['Stand inside the rings to capture the beacons!', 'Three beacons. Let\'s light them up!'],
+  rush: ['Boss rush! Big ones incoming!', 'Here they come, one boss after another!'],
+  titan: ['Enemy Titan spotted! Watch out!', 'Big one coming in. Focus fire!'],
+  boss: ['Here comes {n}! Stay sharp!'],
+  bossdown: ['{n} is down! Brilliant shooting!'],
+  down: ['{n} is down! Tow crew\'s on the way.', 'We lost {n}! Cover each other!'],
+  strike: ['Mothership strike is ready! Tap Strike!', 'Orbital strike charged. Pick a target!'],
+  low: ['Pilot, your armour\'s low! Pull back a bit!', 'You\'re taking a beating. Try the shield bubble!'],
+  wave: ['Wave cleared! Reload, more are coming.'],
+  more: ['More enemies dropping in!', 'Heads up, reinforcements!'],
+  safe: ['Mission complete. Nice work, squad!'],
+  lost: ['We lost the {n}!'],
+  win: ['Victory! That\'s how it\'s done!', 'Area clear. Great flying, squad!'],
+  lose: ['Pull back, everyone. We\'ll get them next time.'],
+};
+const radioState = { at: 0, timer: null, said: {} };
+function radio(ev, name) {
+  const lines = RADIO[ev];
+  if (!lines || !battle) return;
+  const now = Date.now();
+  const big = ['win', 'lose', 'bossfight', 'boss', 'defend', 'escort', 'beacons', 'rush', 'lost'].includes(ev);
+  if (!big && now - radioState.at < 6000) return;
+  radioState.at = now;
+  const say = lines[Math.floor(Math.random() * lines.length)].replace('{n}', name || 'the boss');
+  const mates = battle.allies().filter(m => m.alive && !m.isPlayer);
+  const who = ['strike', 'safe', 'win', 'lose', 'wave', 'defend', 'escort', 'beacons', 'rush'].includes(ev) || !mates.length ? 'Mothership' : mates[Math.floor(Math.random() * mates.length)].name;
+  const el = $('radio');
+  if (el) {
+    $('radioWho').textContent = who + ':'; $('radioSay').textContent = say;
+    el.classList.add('on');
+    clearTimeout(radioState.timer);
+    radioState.timer = setTimeout(() => el.classList.remove('on'), 3800);
+  }
+  if (ac && save?.sound) { try { tone(1800, 0.05, 'square', 0.02); noise(0.12, 0.03, 3000, 0.05); } catch (e) { /* fine */ } }
+  if (save?.voices !== false && window.speechSynthesis && window.SpeechSynthesisUtterance) {
+    try {
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(say);
+      u.rate = 1.08; u.pitch = who === 'Mothership' ? 0.8 : 0.9 + (who.length % 5) * 0.08; u.volume = 0.9;
+      window.speechSynthesis.speak(u);
+    } catch (e) { /* voices are optional */ }
+  }
 }
 
 // ---------------- Toasts ----------------
@@ -337,14 +443,16 @@ RENDER.home = () => {
 function settings() {
   dialog(`<h2>Settings</h2>
     <p><label>Pilot name<br><input id="sName" maxlength="16" value="${esc(save.pilot)}"></label></p>
-    <p><label><input type="checkbox" id="sSound" ${save.sound ? 'checked' : ''} style="min-height:auto;width:22px;height:22px;vertical-align:middle"> Sound effects</label></p>
+    <p><label><input type="checkbox" id="sSound" ${save.sound ? 'checked' : ''} style="min-height:auto;width:22px;height:22px;vertical-align:middle"> Sound effects</label>
+      <label style="margin-left:14px"><input type="checkbox" id="sMusic" ${save.music !== false ? 'checked' : ''} style="min-height:auto;width:22px;height:22px;vertical-align:middle"> Music</label>
+      <label style="margin-left:14px"><input type="checkbox" id="sVoices" ${save.voices !== false ? 'checked' : ''} style="min-height:auto;width:22px;height:22px;vertical-align:middle"> Radio voices</label></p>
     <p>Graphics<br><span class="btns" style="justify-content:flex-start;margin:6px 0 0"><button id="gFancy" class="${save.gfx !== 'fast' ? 'go' : 'ghost'}">Full</button><button id="gFast" class="${save.gfx === 'fast' ? 'go' : 'ghost'}">Fast</button></span></p>
     <p class="note">Full has shiny metal mechs, real shadows and glowing lasers. Fast is simpler and smoother on older iPads.</p>
     <p>Difficulty<br><span class="btns" style="justify-content:flex-start;margin:6px 0 0">${Object.entries(D.DIFFICULTY).map(([k, v]) => `<button data-diff="${k}" class="${(save.difficulty || 'easy') === k ? 'go' : 'ghost'}">${v.name}</button>`).join('')}</span></p>
     <p class="note" id="diffNote">${D.diffOf(save).desc}</p>
     <p class="note">Your progress saves in this browser on this device.</p>
     <div class="btns"><button class="go" id="sOk">Done</button><button class="ghost" id="sClan">Change clan</button><button class="ghost" id="sReset">Start over</button></div>`, () => {
-    $('sOk').onclick = () => { save.pilot = ($('sName').value.trim() || 'Pilot').slice(0, 16); save.sound = $('sSound').checked; persist(); closeDialog(); show(screen); };
+    $('sOk').onclick = () => { save.pilot = ($('sName').value.trim() || 'Pilot').slice(0, 16); save.sound = $('sSound').checked; save.music = $('sMusic').checked; save.voices = $('sVoices').checked; persist(); closeDialog(); show(screen); };
     $('sClan').onclick = () => clanPicker(false);
     document.querySelectorAll('[data-diff]').forEach(b => b.onclick = () => {
       save.difficulty = b.dataset.diff; persist(); sfx('ui');
@@ -352,7 +460,7 @@ function settings() {
       $('diffNote').textContent = D.diffOf(save).desc;
     });
     const pickGfx = (mode) => {
-      save.pilot = ($('sName').value.trim() || 'Pilot').slice(0, 16); save.sound = $('sSound').checked;
+      save.pilot = ($('sName').value.trim() || 'Pilot').slice(0, 16); save.sound = $('sSound').checked; save.music = $('sMusic').checked; save.voices = $('sVoices').checked;
       if ((save.gfx || 'fancy') !== mode) { save.gfx = mode; applyGfx(); }
       persist(); sfx('ui'); settings();
     };
@@ -456,7 +564,8 @@ RENDER.galaxy = () => {
         <button ${open ? '' : 'disabled'} class="${open && !pr.battle ? 'go' : ''}" data-m="battle" data-w="${i}">${pr.battle ? 'Battle again' : 'Battle'}</button>
         <button class="${pr.battle && !pr.boss ? 'go' : ''}" ${open && pr.battle ? '' : 'disabled'} data-m="boss" data-w="${i}">Boss: ${esc(w.boss.name)}</button>
       </div>
-      ${open && !pr.battle ? '<p class="muted">Win a battle here to find the Boss Titan.</p>' : ''}`;
+      ${open && !pr.battle ? '<p class="muted">Win a battle here to find the Boss Titan and new missions.</p>' : ''}
+      ${open && pr.battle ? `<div class="mrow">${['defend', 'escort', 'beacons'].map(k => `<button class="ghost" data-m="${k}" data-w="${i}" title="${esc(MISSION_KINDS[k].desc)}">${MISSION_KINDS[k].short}</button>`).join('')}${pr.boss ? `<button class="ghost" data-m="rush" data-w="${i}">Boss rush</button>` : ''}</div>` : ''}`;
     $('ginfo').querySelectorAll('[data-m]').forEach(b => b.onclick = () => launch(makeMission(b.dataset.m, +b.dataset.w), 'galaxy'));
     el.querySelectorAll('.gp').forEach(b => b.classList.toggle('sel', +b.dataset.gw === i));
   };
@@ -476,20 +585,44 @@ RENDER.galaxy = () => {
   map.onpointerup = map.onpointerleave = () => { drag = null; setTimeout(() => { moved = 0; }, 0); };
 };
 
+const MISSION_KINDS = {
+  defend: { name: 'Defend the lander', short: 'Defend', desc: 'Hold off waves of enemies until the last wave is beaten.' },
+  escort: { name: 'Escort the convoy', short: 'Escort', desc: 'Keep the supply convoy safe until it reaches the far side.' },
+  beacons: { name: 'Capture the beacons', short: 'Beacons', desc: 'Stand in each beacon ring until it turns blue.' },
+  rush: { name: 'Boss rush', short: 'Boss rush', desc: 'Fight the Boss Titans of this sector one after another.' },
+};
 function makeMission(kind, wi) {
   const world = D.WORLDS[wi];
   const pr = save.progress[world.id];
   const df = D.diffOf(save);
   // On Easy, winning a world again only makes it a little harder.
   const replays = Math.min(pr.replays || 0, df.replays ?? 99);
-  const map = D.randomMap(world, (Math.random() * 1e9) | 0, kind);
-  const enemies = D.scaleEnemies(D.missionEnemies(wi, kind, replays), df.count, df.titans !== false);
+  const base = kind === 'boss' ? 'boss' : 'battle';
+  const map = D.randomMap(world, (Math.random() * 1e9) | 0, base);
+  let enemies = D.scaleEnemies(D.missionEnemies(wi, base, replays), df.count, df.titans !== false);
   const tier = D.worldTier(wi);
-  if (kind === 'boss') enemies.push({ chassis: world.sector >= 2 ? 'dawnhammer' : 'skybreaker', weapon: world.boss.weapon || 'rocket', lvl: Math.floor(tier), boss: true, i: 20, j: 4 });
-  return { kind, world, worldIndex: wi, map, enemies, boss: kind === 'boss' ? world.boss : null,
+  const bossChassis = (w) => w.sector >= 2 ? 'dawnhammer' : 'skybreaker';
+  if (kind === 'boss') enemies.push({ chassis: bossChassis(world), weapon: world.boss.weapon || 'rocket', lvl: Math.floor(tier), boss: true, i: 20, j: 4 });
+  const m = { kind, world, worldIndex: wi, map, enemies, boss: kind === 'boss' ? world.boss : null,
     enemyDmg: 0.48 + 0.08 * Math.min(tier, 4.5) + Math.min(replays, 4) * 0.02, bossHpMult: (kind === 'boss' && !pr.boss ? 0.85 : 1) + 0.15 * Math.min(replays, 5),
-    title: kind === 'boss' ? `${world.name}: Boss ${world.boss.name}` : `${world.name}: Battle` };
+    title: kind === 'boss' ? `${world.name}: Boss ${world.boss.name}` : MISSION_KINDS[kind] ? `${world.name}: ${MISSION_KINDS[kind].name}` : `${world.name}: Battle` };
+  if (kind === 'defend') {
+    m.enemies = enemies.filter(e => CHASSIS_CLS(e) !== 'Titan').slice(0, Math.max(3, Math.ceil(enemies.length * 0.6)));
+    m.waves = 3 + (world.sector >= 2 ? 1 : 0);
+    m.waveTitan = tier >= 2 && df.titans !== false;
+  } else if (kind === 'escort' || kind === 'beacons') {
+    m.enemies = enemies.slice(0, Math.max(3, Math.ceil(enemies.length * 0.75)));
+  } else if (kind === 'rush') {
+    const ws = D.WORLDS.map((w, i) => [w, i]).filter(([w, i]) => w.sector === world.sector && save.progress[w.id].boss);
+    m.enemies = [];
+    m.rush = ws.map(([w, i]) => ({ chassis: bossChassis(w), weapon: w.boss.weapon || 'rocket', lvl: Math.floor(D.worldTier(i)), boss: Object.assign({}, w.boss) }));
+    m.bossHpMult = 0.6;
+    m.boss = m.rush[0]?.boss || world.boss;
+    m.strikeStart = 60;
+  }
+  return m;
 }
+const CHASSIS_CLS = (e) => D.CHASSIS[e.chassis]?.cls;
 
 // ----- League -----
 RENDER.league = () => {
@@ -556,9 +689,15 @@ function hangarSquad(body) {
       <button class="ghost" data-ws="${m.uid}">Workshop</button></div></div>`;
   };
   const inSquad = squadMechs(), bench = save.mechs.filter(m => !save.squad.includes(m.uid));
-  body.innerHTML = `<p><b>Squad: ${sq.mechs} of 5 mechs, ${sq.titans} of 1 Titan.</b> <span class="muted">Tap a mech to find it in the hangar.</span></p>
+  const allies = D.WORLDS.filter(w => save.progress[w.id]?.boss && w.clan !== save.clan).map(w => w.clan).filter((c, i, a) => a.indexOf(c) === i);
+  const allyHtml = allies.length ? `<div class="card" style="margin-bottom:10px"><h3>Clan ally</h3><p>Clans you beat will lend you their skill as a second skill in battle (Q on a keyboard).</p>
+      <div class="allyrow">${allies.map(k => `<button data-ally="${k}" class="${save.allyClan === k ? 'go' : 'ghost'}" style="border-left:5px solid ${D.CLANS[k].css}">${esc(D.CLANS[k].name)}: ${esc(D.CLANS[k].skill)}</button>`).join('')}</div>
+      ${save.allyClan && D.CLANS[save.allyClan] ? `<p class="muted">${esc(D.CLANS[save.allyClan].desc)}</p>` : ''}</div>`
+    : `<p class="muted">Beat a world's Boss Titan and its clan will join you as an ally, with a second skill.</p>`;
+  body.innerHTML = `${allyHtml}<p><b>Squad: ${sq.mechs} of 5 mechs, ${sq.titans} of 1 Titan.</b> <span class="muted">Tap a mech to find it in the hangar.</span></p>
     <h3>In the squad</h3><div class="grid">${inSquad.map(card).join('')}</div>
     ${bench.length ? `<h3 style="margin-top:14px">Waiting in storage</h3><div class="grid">${bench.map(card).join('')}</div>` : ''}`;
+  body.querySelectorAll('[data-ally]').forEach(b => b.onclick = () => { save.allyClan = b.dataset.ally; persist(); sfx('ui'); RENDER.hangar(); });
   body.querySelectorAll('[data-look]').forEach(c => c.onclick = (e) => {
     if (e.target.closest('button')) return;
     hangarLook = c.dataset.look; sfx('ui');
@@ -798,6 +937,30 @@ function checkMedals() {
   return out;
 }
 
+// ----- Boss Builder (part of the Map Maker) -----
+const BB = {
+  size: { big: ['Big', 4.5], huge: ['Huge', 5.5], giant: ['Gigantic', 7] },
+  armour: { normal: ['Normal', 2200], tough: ['Tough', 3400], super: ['Super', 5000] },
+  colors: ['#ff3bd4', '#ff3b30', '#ff7a1a', '#ffd23f', '#3fae5a', '#5fe1ff', '#7b5dff', '#e8ecf2'],
+};
+function bbWeapons() {
+  const reached = D.sectorReached(save);
+  return Object.keys(D.WEAPONS).filter(k => { const w = D.WEAPONS[k]; return w.fused ? save.recipes.includes(k) : (w.sector || 0) <= reached; });
+}
+function bossBuilder(m) {
+  if (!m.boss) m.boss = { name: 'Mega Boss', size: 'huge', armour: 'tough', weapon: 'rocket', color: '#ff3bd4', move: 'missiles' };
+  const b = m.boss;
+  const row = (key, list) => `<div class="toolset">${list.map(([v, label, style]) => `<button data-bb="${key}:${v}" class="${b[key] === v ? 'on' : ''}" style="${style || ''}">${label}</button>`).join('')}</div>`;
+  return `<div class="card" style="margin-top:8px"><h3>Boss Builder</h3>
+    <label>Boss name<br><input id="bbName" maxlength="18" value="${esc(b.name)}"></label>
+    <b>Size</b>${row('size', Object.entries(BB.size).map(([k, v]) => [k, v[0]]))}
+    <b>Toughness</b>${row('armour', Object.entries(BB.armour).map(([k, v]) => [k, v[0]]))}
+    <b>Main weapon</b>${row('weapon', bbWeapons().map(k => [k, D.WEAPONS[k].name]))}
+    <b>Special move</b>${row('move', Object.entries(BOSS_MOVES).map(([k, v]) => [k, v]))}
+    <b>Colour</b>${row('color', BB.colors.map(c => [c, '&nbsp;', `background:${c};min-width:36px`]))}
+    <p class="note">Place the Boss on the map, then press Play to fight it.</p></div>`;
+}
+
 // ----- Map Maker -----
 const mk = { map: null, tool: 'build', h: 3, enemy: 'Medium', down: false, cell: 10 };
 const ENEMY_TYPES = { Light: 'sprocket', Medium: 'bulwark', Heavy: 'hammerhead', Titan: 'skybreaker', Boss: 'skybreaker' };
@@ -820,9 +983,15 @@ RENDER.maker = () => {
   bindGo(el);
   const opt = $('mkOpt');
   if (mk.tool === 'build') opt.innerHTML = `<b>Height</b><div class="toolset">${[1, 2, 3, 4, 5, 6, 7, 8].map(h => `<button data-h="${h}" class="${mk.h === h ? 'on' : ''}">${h}</button>`).join('')}</div>`;
-  else if (mk.tool === 'enemy') opt.innerHTML = `<b>Enemy type</b><div class="toolset">${Object.keys(ENEMY_TYPES).map(k => `<button data-et="${k}" class="${mk.enemy === k ? 'on' : ''}">${k}</button>`).join('')}</div><p class="note">Tap an enemy again to remove it. One Boss per map.</p>`;
+  else if (mk.tool === 'enemy') opt.innerHTML = `<b>Enemy type</b><div class="toolset">${Object.keys(ENEMY_TYPES).map(k => `<button data-et="${k}" class="${mk.enemy === k ? 'on' : ''}">${k}</button>`).join('')}</div><p class="note">Tap an enemy again to remove it. One Boss per map.</p>${mk.enemy === 'Boss' ? bossBuilder(m) : ''}`;
   opt.querySelectorAll('[data-h]').forEach(b => b.onclick = () => { mk.h = +b.dataset.h; RENDER.maker(); });
   opt.querySelectorAll('[data-et]').forEach(b => b.onclick = () => { mk.enemy = b.dataset.et; RENDER.maker(); });
+  // Boss Builder controls.
+  const bb = m.boss;
+  if (bb && $('bbName')) {
+    $('bbName').oninput = () => { bb.name = $('bbName').value.slice(0, 18) || 'Mega Boss'; };
+    opt.querySelectorAll('[data-bb]').forEach(b => b.onclick = () => { const [key, val] = b.dataset.bb.split(':'); bb[key] = val; sfx('ui'); RENDER.maker(); });
+  }
   el.querySelectorAll('[data-tool]').forEach(b => b.onclick = () => { mk.tool = b.dataset.tool; sfx('ui'); RENDER.maker(); });
   el.querySelectorAll('[data-theme]').forEach(b => b.onclick = () => { m.theme = b.dataset.theme; RENDER.maker(); });
   $('mkName').oninput = () => { m.name = $('mkName').value.slice(0, 20); };
@@ -917,11 +1086,14 @@ function makeCustomMission(m) {
   const world = D.THEMES[map.theme] || D.THEMES.moon;
   const lvl = Math.min(4, Math.floor(save.level / 3));
   const weapons = ['blaster', 'rocket', 'frost', 'flamer', 'shock', 'mortar'];
-  const enemies = map.enemies.map((e, n) => ({ i: e.i, j: e.j, chassis: ENEMY_TYPES[e.type] || 'bulwark', weapon: weapons[n % weapons.length], lvl, boss: e.type === 'Boss' }));
+  const bd = map.boss;
+  const enemies = map.enemies.map((e, n) => ({ i: e.i, j: e.j, chassis: e.type === 'Boss' && bd?.size === 'giant' ? 'dawnhammer' : ENEMY_TYPES[e.type] || 'bulwark',
+    weapon: e.type === 'Boss' && bd ? (D.WEAPONS[bd.weapon] ? bd.weapon : 'rocket') : weapons[n % weapons.length], lvl, boss: e.type === 'Boss' }));
   const hasBoss = enemies.some(e => e.boss);
-  return { kind: 'custom', world, worldIndex: 0, map, enemies, enemyDmg: 0.55,
-    boss: hasBoss ? { name: (world.boss && world.boss.name) || 'Mega Boss', hp: 2800, color: world.boss ? world.boss.color : 0xff3bd4 } : null,
-    title: map.name || 'My map' };
+  const boss = !hasBoss ? null : bd
+    ? { name: bd.name || 'Mega Boss', hp: (BB.armour[bd.armour] || BB.armour.tough)[1], color: parseInt((bd.color || '#ff3bd4').slice(1), 16), scale: (BB.size[bd.size] || BB.size.huge)[1], move: bd.move || 'stomp', built: true }
+    : { name: (world.boss && world.boss.name) || 'Mega Boss', hp: 2800, color: world.boss ? world.boss.color : 0xff3bd4 };
+  return { kind: 'custom', world, worldIndex: 0, map, enemies, enemyDmg: 0.55, boss, title: map.name || 'My map' };
 }
 
 // ---------------- Battles ----------------
@@ -931,7 +1103,7 @@ function launch(mission, from) {
   closeDialog();
   battleFrom = from;
   if (battle) battle.dispose();
-  battle = new Battle(mission, save, { sfx, toast });
+  battle = new Battle(mission, save, { sfx, toast, radio });
   battle.assistAngle = input.touch ? 0.2 : 0.12;
   releaseControls();
   speed.t = speed.n = speed.sum = 0;
@@ -940,6 +1112,10 @@ function launch(mission, from) {
   $('hud').classList.add('on');
   $('keys').style.display = input.touch ? 'none' : '';
   $('skillName').textContent = D.CLANS[save.clan || 'thornroot'].skill;
+  const ally = save.allyClan && D.CLANS[save.allyClan];
+  $('skill2Btn').style.display = ally ? '' : 'none';
+  $('skill2Name').textContent = ally ? ally.skill : '';
+  startMusic(mission.world?.sector || 0);
   buildSquadBar();
   toast(mission.title);
   resize();
@@ -956,9 +1132,10 @@ function pauseMenu() {
   if (!battle || battle.state !== 'play') return;
   paused = true;
   releaseControls();
+  stopMusic();
   dialog(`<h2>Paused</h2><p>${esc(battle.mission.title)}</p><div class="btns"><button class="go" id="pRes">Keep fighting</button><button id="pQuit">Leave the battle</button></div>
     <p class="note">If you leave, you keep the cash and salvage your drone already collected.</p>`, () => {
-    $('pRes').onclick = () => { releaseControls(); paused = false; closeDialog(); };
+    $('pRes').onclick = () => { releaseControls(); paused = false; closeDialog(); startMusic(battle?.mission.world?.sector || 0); };
     $('pQuit').onclick = () => { battle.finish(false); battle.endTimer = 99; paused = false; closeDialog(); };
   });
 }
@@ -968,10 +1145,13 @@ function applyResult(b) {
   const mi = b.mission, t = b.tally;
   const wi = mi.worldIndex || 0;
   const before = { level: save.level, rank: D.rankFor(save.level).name, tier: save.league.tier, sector: D.sectorReached(save) };
+  let allyMsg = '';
   let bonus = 0;
   if (mi.kind === 'battle') { const done = save.progress[mi.world.id].battle; bonus = won ? (done ? 150 + 100 * wi : 300 + 150 * wi) : 0; }
   else if (mi.kind === 'boss') { const done = save.progress[mi.world.id].boss; bonus = won ? (done ? 400 + 150 * wi : 800 + 300 * wi) : 0; }
   else if (mi.kind === 'league') bonus = won ? 300 + 150 * save.league.tier : 60;
+  else if (mi.kind === 'rush') bonus = won ? 700 + 220 * wi : 80;
+  else if (MISSION_KINDS[mi.kind]) bonus = won ? 280 + 130 * wi : 50;
   else bonus = won ? 150 : 0;
   const xp = (won ? 80 : 30) + t.kills * 12 + (t.bossDown ? 150 : 0) + Math.floor(t.blocks / 10);
   save.credits += t.credits + bonus;
@@ -982,12 +1162,29 @@ function applyResult(b) {
   if (won) s.wins++;
   if (mi.kind === 'custom') s.customPlays++;
   if (won && t.lost === 0) award('flawless');
+  if (won && mi.kind === 'custom' && mi.boss?.built && t.bossDown) award('bossmaker');
+  if (won && MISSION_KINDS[mi.kind]) award({ defend: 'guardian', escort: 'convoy', beacons: 'signal', rush: 'rushmaster' }[mi.kind]);
   if (mi.kind === 'battle' || mi.kind === 'boss') {
     const pr = save.progress[mi.world.id];
-    if (won) { pr.replays = (pr.replays || 0) + 1; if (mi.kind === 'battle') pr.battle = true; else { if (!pr.boss) s.bosses++; pr.boss = true; } }
+    if (won) {
+      pr.replays = (pr.replays || 0) + 1;
+      if (mi.kind === 'battle') pr.battle = true;
+      else {
+        if (!pr.boss) {
+          s.bosses++;
+          const c = D.CLANS[mi.world.clan];
+          if (c && mi.world.clan !== save.clan) {
+            allyMsg = `The ${c.name} clan respects your win and joins you! You can use ${c.skill} as a second skill.`;
+            if (!save.allyClan) save.allyClan = mi.world.clan;
+          }
+        }
+        pr.boss = true;
+      }
+    }
   }
   // Level ups.
   const levelMsgs = [];
+  if (allyMsg) levelMsgs.push(allyMsg + ' Pick your ally in the Hangar.');
   const sectorNow = D.sectorReached(save);
   if (sectorNow > before.sector) {
     const sc = D.SECTORS[sectorNow];
@@ -1028,6 +1225,7 @@ function ordinal(n) { return n + (n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'r
 
 function showResults() {
   resultShown = true;
+  stopMusic();
   releaseControls();
   const b = battle;
   const r = applyResult(b);
@@ -1118,6 +1316,9 @@ function setupControls() {
   hold('fireBtn', () => { input.fire = true; }, () => { input.fire = false; });
   hold('skillBtn', () => { input.skill = true; });
   hold('strikeBtn', () => { input.strike = true; });
+  hold('skill2Btn', () => { input.skill2 = true; });
+  hold('dashBtn', () => { input.dash = true; });
+  hold('bubbleBtn', () => { input.bubble = true; });
   $('pauseBtn').onclick = pauseMenu;
   window.addEventListener('keydown', (e) => {
     if (!battle || !$('hud').classList.contains('on')) return;
@@ -1127,8 +1328,11 @@ function setupControls() {
     if (k === ' ') { input.fire = true; e.preventDefault(); }
     if (k === 'e') input.skill = true;
     if (k === 'f') input.strike = true;
+    if (k === 'q') input.skill2 = true;
+    if (k === 'shift') input.dash = true;
+    if (k === 'c') input.bubble = true;
     if (k === 'r' || k === 'tab') { input.swap = true; e.preventDefault(); }
-    if (k === 'escape' || k === 'p') { if (paused) { paused = false; closeDialog(); } else pauseMenu(); }
+    if (k === 'escape' || k === 'p') { if (paused) { paused = false; closeDialog(); startMusic(battle?.mission.world?.sector || 0); } else pauseMenu(); }
   });
   window.addEventListener('keyup', (e) => {
     const k = e.key.toLowerCase();
@@ -1162,13 +1366,17 @@ function updateHud(dt) {
   const sb = $('strikeBtn'), kb = $('skillBtn');
   sb.classList.toggle('ready', h.strike >= 100);
   kb.classList.toggle('ready', h.skillCd <= 0);
+  $('dashBtn').classList.toggle('cool', h.dashCd > 0);
+  $('bubbleBtn').classList.toggle('cool', h.bubbleCd > 0);
+  $('skill2Btn').classList.toggle('ready', h.skill2Cd <= 0);
+  $('skill2Btn').classList.toggle('cool', h.skill2Cd > 0);
   sb.style.background = h.strike >= 100 ? '' : `conic-gradient(rgba(255,59,48,.75) ${h.strike * 3.6}deg, rgba(12,18,36,.9) 0)`;
   kb.style.background = h.skillCd <= 0 ? 'rgba(63,174,90,.8)' : `conic-gradient(rgba(63,174,90,.6) ${(1 - h.skillCd / h.skillMax) * 360}deg, rgba(12,18,36,.9) 0)`;
   hudTick -= dt;
   if (hudTick <= 0) {
     hudTick = 0.12;
     $('meName').textContent = h.name + (h.frozen ? ' (frozen!)' : '');
-    $('enemyCount').textContent = h.enemies ? `Enemies left: ${h.enemies}` : 'All enemies down!';
+    $('enemyCount').textContent = h.obj || (h.enemies ? `Enemies left: ${h.enemies}` : 'All enemies down!');
     $('strikePct').textContent = h.strike >= 100 ? 'Ready!' : Math.floor(h.strike) + '%';
     $('hudCash').textContent = fmt(h.credits);
     $('hudSalv').textContent = h.salvage;
@@ -1198,7 +1406,8 @@ function drawRadar() {
     let [x, y] = pt(b.x, b.z);
     const d = Math.hypot(x - c, y - c);
     if (d > c - 6) { x = c + (x - c) / d * (c - 6); y = c + (y - c) / d * (c - 6); }
-    g.fillStyle = b.me ? '#ffffff' : b.team ? (b.boss ? '#ff3bd4' : '#ff4a3a') : '#5fe08a';
+    g.fillStyle = b.me ? '#ffffff' : b.obj ? '#5fe1ff' : b.team ? (b.boss ? '#ff3bd4' : '#ff4a3a') : '#5fe08a';
+    if (b.obj) { g.fillRect(x - 6, y - 6, 12, 12); continue; }
     g.beginPath(); g.arc(x, y, b.me ? 6 : b.boss ? 9 : 5, 0, Math.PI * 2); g.fill();
   }
   g.fillStyle = 'rgba(255,255,255,.7)'; g.beginPath(); g.moveTo(c, c - 14); g.lineTo(c - 6, c - 4); g.lineTo(c + 6, c - 4); g.fill();
