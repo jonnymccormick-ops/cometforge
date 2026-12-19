@@ -10,6 +10,7 @@ Lead a clan, pick a squad of five mechs, and battle rival clans across the galax
 
 - **Galaxy map:** three worlds (Ember Reach, Frostwake Hollow, Voltspire), each ruled by a rival clan with a Boss Titan to beat.
 - **World hazards:** lava pools, slippery ice, snow and lightning storms.
+- **Difficulty:** Easy (the default), Normal or Hard, in Settings or on the Galaxy screen. Easy has fewer enemies that hit softer and miss more, no enemy Titans in normal battles, weaker bosses and stronger aim help.
 - **Squad of five plus a Titan:** five mech slots and one Titan slot. Drive one mech and swap to any other mid-battle. Titans are four times the size and power. The hangar shows the squad standing in bays 1 to 5 and the Titan on its raised bay.
 - **Clans:** pick one of five clans, each with a secret skill (Vine Repair, Deep Freeze, Chain Lightning, Fire Trail, Cloak).
 - **Mothership strikes:** Satellite Laser and Rocket Rain.

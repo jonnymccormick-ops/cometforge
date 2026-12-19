@@ -339,10 +339,17 @@ function settings() {
     <p><label><input type="checkbox" id="sSound" ${save.sound ? 'checked' : ''} style="min-height:auto;width:22px;height:22px;vertical-align:middle"> Sound effects</label></p>
     <p>Graphics<br><span class="btns" style="justify-content:flex-start;margin:6px 0 0"><button id="gFancy" class="${save.gfx !== 'fast' ? 'go' : 'ghost'}">Full</button><button id="gFast" class="${save.gfx === 'fast' ? 'go' : 'ghost'}">Fast</button></span></p>
     <p class="note">Full has shiny metal mechs, real shadows and glowing lasers. Fast is simpler and smoother on older iPads.</p>
+    <p>Difficulty<br><span class="btns" style="justify-content:flex-start;margin:6px 0 0">${Object.entries(D.DIFFICULTY).map(([k, v]) => `<button data-diff="${k}" class="${(save.difficulty || 'easy') === k ? 'go' : 'ghost'}">${v.name}</button>`).join('')}</span></p>
+    <p class="note" id="diffNote">${D.diffOf(save).desc}</p>
     <p class="note">Your progress saves in this browser on this device.</p>
     <div class="btns"><button class="go" id="sOk">Done</button><button class="ghost" id="sClan">Change clan</button><button class="ghost" id="sReset">Start over</button></div>`, () => {
     $('sOk').onclick = () => { save.pilot = ($('sName').value.trim() || 'Pilot').slice(0, 16); save.sound = $('sSound').checked; persist(); closeDialog(); show(screen); };
     $('sClan').onclick = () => clanPicker(false);
+    document.querySelectorAll('[data-diff]').forEach(b => b.onclick = () => {
+      save.difficulty = b.dataset.diff; persist(); sfx('ui');
+      document.querySelectorAll('[data-diff]').forEach(x => x.className = x === b ? 'go' : 'ghost');
+      $('diffNote').textContent = D.diffOf(save).desc;
+    });
     const pickGfx = (mode) => {
       save.pilot = ($('sName').value.trim() || 'Pilot').slice(0, 16); save.sound = $('sSound').checked;
       if ((save.gfx || 'fancy') !== mode) { save.gfx = mode; applyGfx(); }
@@ -391,7 +398,7 @@ RENDER.galaxy = () => {
   const el = $('galaxy');
   const sq = D.squadCounts(save);
   el.innerHTML = `<div class="stars"></div>${topbar('Galaxy map')}
-    <div class="topbar" style="margin-top:8px"><span class="chip">Squad: ${sq.mechs} of 5 mechs, ${sq.titans} of 1 Titan</span><button class="ghost" data-go="hangar">Change squad</button></div>
+    <div class="topbar" style="margin-top:8px"><span class="chip">Squad: ${sq.mechs} of 5 mechs, ${sq.titans} of 1 Titan</span><button class="ghost" data-go="hangar">Change squad</button><button class="ghost" id="gDiff">${D.diffOf(save).name} mode</button></div>
     <div class="planets">${D.WORLDS.map((w, i) => {
       const open = D.worldUnlocked(save, i);
       const pr = save.progress[w.id];
@@ -409,14 +416,17 @@ RENDER.galaxy = () => {
     }).join('')}</div>`;
   bindGo(el);
   el.querySelectorAll('[data-m]').forEach(b => b.onclick = () => launch(makeMission(b.dataset.m, +b.dataset.w), 'galaxy'));
+  $('gDiff').onclick = settings;
 };
 
 function makeMission(kind, wi) {
   const world = D.WORLDS[wi];
   const pr = save.progress[world.id];
-  const replays = pr.replays || 0;
+  const df = D.diffOf(save);
+  // On Easy, winning a world again only makes it a little harder.
+  const replays = Math.min(pr.replays || 0, df.replays ?? 99);
   const map = D.randomMap(world, (Math.random() * 1e9) | 0, kind);
-  const enemies = D.missionEnemies(wi, kind, replays);
+  const enemies = D.scaleEnemies(D.missionEnemies(wi, kind, replays), df.count, df.titans !== false);
   if (kind === 'boss') enemies.push({ chassis: 'skybreaker', weapon: ['rocket', 'frost', 'shock'][wi], lvl: wi, boss: true, i: 20, j: 4 });
   return { kind, world, worldIndex: wi, map, enemies, boss: kind === 'boss' ? world.boss : null,
     enemyDmg: 0.48 + 0.08 * wi + Math.min(replays, 4) * 0.02, bossHpMult: (kind === 'boss' && !pr.boss ? 0.85 : 1) + 0.15 * Math.min(replays, 5),
@@ -448,7 +458,7 @@ function makeLeagueMission() {
   const wi = Math.floor(Math.random() * 3);
   const world = D.WORLDS[wi];
   const tierF = Math.min(2.6, lg.tier * 0.65 + opp.skill);
-  const enemies = D.missionEnemies(Math.min(2, Math.floor(tierF)), 'battle', Math.max(0, lg.tier - 1) * 2);
+  const enemies = D.scaleEnemies(D.missionEnemies(Math.min(2, Math.floor(tierF)), 'battle', Math.max(0, lg.tier - 1) * 2), D.diffOf(save).count, D.diffOf(save).titans !== false);
   return { kind: 'league', world, worldIndex: wi, map: D.randomMap(world, (Math.random() * 1e9) | 0, 'battle'), enemies,
     enemyDmg: 0.5 + 0.07 * lg.tier, opponent: opp.name, title: `League match vs ${opp.name}` };
 }

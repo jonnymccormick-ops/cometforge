@@ -254,7 +254,7 @@ export function newSave() {
     league: newLeague(0, 1),
     progress: { ember: { battle: false, boss: false }, frost: { battle: false, boss: false }, volt: { battle: false, boss: false } },
     medals: {}, stats: { blocks: 0, wins: 0, bosses: 0, salvage: 0, fused: 0, strikes: 0, customPlays: 0, battles: 0 },
-    maps: [null, null, null], sound: true,
+    maps: [null, null, null], sound: true, difficulty: 'easy',
   };
 }
 
@@ -288,6 +288,25 @@ export function writeSave(s) {
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(s)); } catch (e) { /* ignore */ }
 }
 export function clearSave() { try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* ignore */ } }
+
+// Easy, Normal and Hard. Easy has fewer enemies that hit softer and miss more.
+export const DIFFICULTY = {
+  easy:   { name: 'Easy',   dmg: 0.6,  count: 0.7, bossHp: 0.7,  err: 1.6, taken: 0.75, replays: 2, titans: false, assist: 0.08, desc: 'Fewer enemies, softer hits. Great for learning.' },
+  normal: { name: 'Normal', dmg: 1,    count: 1,   bossHp: 1,    err: 1,   taken: 1,    desc: 'The full challenge.' },
+  hard:   { name: 'Hard',   dmg: 1.25, count: 1.2, bossHp: 1.2,  err: 0.8, taken: 1,    desc: 'For expert pilots.' },
+};
+export const diffOf = (save) => DIFFICULTY[save?.difficulty] || DIFFICULTY.easy;
+// Trim or grow a mission's enemy list. Bosses and Titans always stay.
+export function scaleEnemies(list, f, titans = true) {
+  if (!titans) list = list.filter(e => e.boss || CHASSIS[e.chassis]?.cls !== 'Titan');
+  if (f === 1) return list;
+  const keep = list.filter(e => e.boss || CHASSIS[e.chassis]?.cls === 'Titan');
+  const rest = list.filter(e => !keep.includes(e));
+  const n = Math.max(2, Math.round(rest.length * f));
+  const out = rest.slice(0, n);
+  for (let k = rest.length; k < n; k++) out.push(Object.assign({}, rest[k % rest.length]));
+  return out.concat(keep);
+}
 
 export const SQUAD_MECHS = 5, SQUAD_TITANS = 1;
 export const isTitan = (m) => CHASSIS[m.chassis]?.cls === 'Titan';

@@ -1,7 +1,7 @@
 // Cometforge: one battle. Builds the map, runs the mechs, shots, hazards,
 // Mothership strikes and pickups, and reports the result when it ends.
 import * as THREE from 'three';
-import {
+import { diffOf,
   CLANS, CHASSIS, WEAPONS, STRIKES, GRID, CELL, HALF, MAX_H,
   mechStats, makeEnemyMech,
 } from './data.js';
@@ -247,7 +247,8 @@ export class Battle {
     this.endTimer = 0;
     this.stormTimer = 3;
     this.enemySkillTimer = 12;
-    this.enemyDmg = mission.enemyDmg ?? 0.75;
+    this.diff = diffOf(save);
+    this.enemyDmg = (mission.enemyDmg ?? 0.75) * this.diff.dmg;
 
     this.buildWorld();
     this.spawnSquads();
@@ -408,7 +409,7 @@ export class Battle {
     const st = mechStats(data);
     const model = buildMech(data.chassis, { team: team ? 'enemy' : 'ally', accent: o.accent, parts: data.parts, paint: team ? null : data.paint, boss: boss ? boss.color : null });
     const scale = boss ? 5.5 : st.scale;
-    const hp = boss ? boss.hp * (this.mission.bossHpMult || 1) : st.hp;
+    const hp = boss ? boss.hp * (this.mission.bossHpMult || 1) * (this.diff?.bossHp || 1) : st.hp;
     const m = {
       id: this.mechs.length, team, data, model, stats: st, clan: o.clan,
       name: boss ? boss.name : (team === 0 && data.name) || CHASSIS[data.chassis].name,
@@ -699,7 +700,7 @@ export class Battle {
       const yaw = Math.atan2(-(t.pos.x - m.pos.x), -(t.pos.z - m.pos.z));
       m.aim += angleDiff(m.aim, yaw) * Math.min(1, dt * (m.titan ? 2.5 : 4));
       if (m.frozen <= 0 && d < m.weapon.range + t.radius && Math.abs(angleDiff(m.aim, yaw)) < 0.35) {
-        const err = m.team ? 2.2 : 1.2;
+        const err = m.team ? 2.2 * (this.diff?.err || 1) : 1.2;
         const aimAt = this.centre(t, V()).add(new THREE.Vector3(rand(-err, err), rand(-err, err) * 0.5, rand(-err, err)));
         aimAt.addScaledVector(t.vel, Math.min(1, d / 80) * 0.5);
         this.tryFire(m, aimAt, t);
@@ -946,7 +947,7 @@ export class Battle {
   // Damage with shields first. quiet = no hit flash (burning, lava).
   hurt(o, dmg, src, quiet) {
     if (!o.alive || dmg <= 0) return;
-    if (o.team === 0) dmg *= o.isPlayer ? 0.7 : 0.8;   // kinder to your own squad
+    if (o.team === 0) dmg *= (o.isPlayer ? 0.7 : 0.8) * (this.diff?.taken || 1);   // kinder to your own squad
     // The strike meter fills from your squad's hits, but not while a strike is landing.
     if (src && src.team === 0 && this.state === 'play' && this.time > (this.strikeQuiet || 0)) this.strikeCharge = Math.min(100, this.strikeCharge + dmg * (src.isPlayer ? 0.22 : 0.08) * (src.stats?.charge || 1));
     o.shieldWait = 3;
@@ -1344,7 +1345,7 @@ export class Battle {
     const from = this.camPos;
     const range = p.weapon.range + this.camDist;
     // Aim assist: lock on to an enemy close to the crosshair.
-    let best = null, bestA = (this.assistAngle ?? 0.14) + (p.stats.lock ? 0.08 : 0);
+    let best = null, bestA = (this.assistAngle ?? 0.14) + (p.stats.lock ? 0.08 : 0) + (this.diff?.assist || 0);
     for (const o of this.mechs) {
       if (!o.alive || o.team === 0 || (o.cloak > 0)) continue;
       const c = this.centre(o, tmp1);
