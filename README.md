@@ -22,6 +22,7 @@ Lead a clan, pick a squad of five mechs, and battle rival clans across the galax
 - **World hazards:** lava pools, slippery ice, snow and lightning storms.
 - **Missions:** after winning a world's battle, Ben can also play Defend the lander (survive the waves), Escort the convoy, Capture the beacons, and, once its boss is beaten, a Boss rush through that sector's bosses.
 - **Weapons:** 47 in all, with more in the shop as each sector unlocks, and 18 fusion recipes. Tap a mech's weapon in the Hangar to equip or unequip, or tap Equip on a weapon in the shop. The Pulse Blaster is free and always there.
+- **Titan weapons:** Titans carry only Titan weapons, and regular mechs only mech weapons. The shop has a Titan weapons section: Titan Siege Cannon (free), Titan Gatling, Quake Hammer, then one more in each new sector (Sun Lance, Stormcaller Array, Hellfire Battery, Cryo Storm Cannon, Titan Rail Driver, Inferno Wave, Worldbreaker). Old saves move any Titan holding a mech weapon onto the Siege Cannon and put its old weapon back in the armoury.
 - **Selling mechs:** each mech card in the Hangar has a Sell button. The scrapyard pays half the mech's price plus some of its upgrades; its weapon goes back into the armoury and bought parts stay unlocked.
 - **Clan allies:** beating a world's boss wins its clan over. Pick one in the Hangar to use its skill as a second skill (Q on a keyboard).
 - **Mech moves:** a jump-jet Dash (Shift) and a Shield bubble that blocks all damage for a few seconds (C).

@@ -761,11 +761,13 @@ function hangarShop(body) {
   }).join('');
   const reached = D.sectorReached(save);
   const lockedIn = (sec) => `<span class="tag">Found in ${D.SECTORS[sec].name}</span>`;
-  const weaponCards = D.SHOP_WEAPONS.filter(k => D.WEAPONS[k].cost > 0).map(k => {
+  const weaponCard = (k) => {
     const w = D.WEAPONS[k], locked = (w.sector || 0) > reached;
     return `<div class="card pc" style="${locked ? 'opacity:.55' : ''}">${weaponIcon(w)}<h3>${w.name}</h3><p>${w.desc}</p><p>In your armoury: ${save.armoury[k] || 0}</p>
       <div class="row">${locked ? lockedIn(w.sector) : `${price(w.cost)}<button data-buy-w="${k}" ${canPay(w.cost) ? '' : 'disabled'}>Buy</button>${save.armoury[k] > 0 ? `<button class="ghost" data-eqw="${k}">Equip</button>` : ''}`}</div></div>`;
-  }).join('');
+  };
+  const weaponCards = D.SHOP_WEAPONS.filter(k => D.WEAPONS[k].cost > 0 && !D.WEAPONS[k].titan).map(weaponCard).join('');
+  const titanCards = D.SHOP_WEAPONS.filter(k => D.WEAPONS[k].cost > 0 && D.WEAPONS[k].titan).map(weaponCard).join('');
   const strikeCards = Object.entries(D.STRIKES).map(([k, s]) => {
     const own = save.strikes[k], locked = !own && (s.sector || 0) > reached;
     return `<div class="card pc ${save.strike === k ? 'sel' : ''}" style="${locked ? 'opacity:.55' : ''}">${strikeIcon(k)}<h3>${s.name}</h3><p>${s.desc}</p><div class="row">
@@ -779,7 +781,8 @@ function hangarShop(body) {
       <div class="row">${lvl >= d.max ? '<span class="tag">Maxed out</span>' : `${price(cost)}<button data-buy-drone="${k}" ${canPay(cost) ? '' : 'disabled'}>Upgrade</button>`}</div></div>`;
   }).join('');
   body.innerHTML = `<h3>Mechs</h3><div class="grid">${mechCards}</div>
-    <h3 style="margin-top:14px">Weapons</h3><div class="grid">${weaponCards}</div>
+    <h3 style="margin-top:14px">Mech weapons</h3><p class="muted">For Light, Medium and Heavy mechs.</p><div class="grid">${weaponCards}</div>
+    <h3 style="margin-top:14px">Titan weapons</h3><p class="muted">Much bigger guns. Only Titans can carry them.</p><div class="grid">${titanCards}</div>
     <h3 style="margin-top:14px">Mothership strikes</h3><div class="grid">${strikeCards}</div>
     <h3 style="margin-top:14px">Companion drone</h3><div class="grid">${droneCards}</div>
     <p class="note">New legs, arms, heads and backpacks are in the Mech Workshop.</p>`;
@@ -814,7 +817,7 @@ function hangarShop(body) {
 }
 
 function fusionLab(body) {
-  const owned = Object.keys(D.WEAPONS).filter(k => (save.armoury[k] || 0) > 0);
+  const owned = Object.keys(D.WEAPONS).filter(k => (save.armoury[k] || 0) > 0 && !D.WEAPONS[k].titan);
   const pick = (k, sel) => `<button data-f="${k}" class="wpick ${sel ? 'on' : ''}" style="${sel ? 'border-color:var(--cyan)' : ''}">${weaponIcon(D.WEAPONS[k])}${D.WEAPONS[k].name} ×${save.armoury[k]}</button>`;
   const recipe = fuseA && fuseB ? D.findRecipe(fuseA, fuseB) : null;
   const book = D.RECIPES.map(r => {
@@ -927,15 +930,23 @@ const wStats = (w) => `Damage ${w.dmg}${w.multi ? ' ×' + w.multi : ''} · Range
 function ownedWeapons() { return Object.keys(D.WEAPONS).filter(k => (save.armoury[k] || 0) > 0); }
 // Put a weapon from the armoury on a mech. The old one goes back into the armoury.
 // The Pulse Blaster is free, so a mech can always fall back to it.
+const FREE_WEAPONS = ['blaster', 'titancannon'];
 function equipWeapon(m, key) {
-  if (!m || m.weapon === key || !D.WEAPONS[key]) return false;
-  if (key !== 'blaster') { if (!((save.armoury[key] || 0) > 0)) return false; save.armoury[key]--; }
-  if (m.weapon && D.WEAPONS[m.weapon] && m.weapon !== 'blaster') save.armoury[m.weapon] = (save.armoury[m.weapon] || 0) + 1;
+  if (!m || m.weapon === key || !D.WEAPONS[key] || !D.fitsWeapon(m, key)) return false;
+  if (!FREE_WEAPONS.includes(key)) { if (!((save.armoury[key] || 0) > 0)) return false; save.armoury[key]--; }
+  if (m.weapon && D.WEAPONS[m.weapon] && !FREE_WEAPONS.includes(m.weapon)) save.armoury[m.weapon] = (save.armoury[m.weapon] || 0) + 1;
   m.weapon = key;
   persist(); sfx('buy');
   return true;
 }
-const unequipWeapon = (m) => equipWeapon(m, 'blaster');
+const unequipWeapon = (m) => equipWeapon(m, D.defaultWeapon(m));
+// The weapons this mech can pick from: what's in the armoury that fits, plus its free gun.
+function weaponChoices(m) {
+  const list = ownedWeapons().filter(k => k !== m.weapon && D.fitsWeapon(m, k) && !FREE_WEAPONS.includes(k));
+  const free = D.defaultWeapon(m);
+  if (m.weapon !== free) list.unshift(free);
+  return list;
+}
 function refreshScreen() { if (screen === 'hangar') RENDER.hangar(); else if (screen === 'workshop') RENDER.workshop(); }
 
 // Pick a weapon for one mech.
@@ -943,15 +954,16 @@ function weaponPicker(uid) {
   const m = save.mechs.find(x => x.uid === uid);
   if (!m) return;
   const cur = D.WEAPONS[m.weapon];
-  const list = ownedWeapons().filter(k => k !== m.weapon);
-  if (!list.includes('blaster') && m.weapon !== 'blaster') list.unshift('blaster');
+  const list = weaponChoices(m);
+  const titan = D.isTitan(m);
   dialog(`<h2>${esc(m.name)}'s weapon</h2>
+    ${titan ? '<p class="muted">Titans carry Titan weapons only.</p>' : ''}
     <div class="card pc sel">${weaponIcon(cur)}<h3>${cur.name}</h3><p>${wStats(cur)}</p>
-      <div class="row">${m.weapon !== 'blaster' ? '<button class="ghost" id="wpOff">Unequip</button>' : '<span class="muted">The free starter gun</span>'}</div></div>
-    <h3 style="margin:12px 0 8px">Your armoury</h3>
+      <div class="row">${!FREE_WEAPONS.includes(m.weapon) ? '<button class="ghost" id="wpOff">Unequip</button>' : '<span class="muted">The free starter gun</span>'}</div></div>
+    <h3 style="margin:12px 0 8px">${titan ? 'Titan weapons in your armoury' : 'Your armoury'}</h3>
     <div class="grid">${list.map(k => { const w = D.WEAPONS[k]; return `<div class="card pc">${weaponIcon(w)}<h3>${w.name}</h3><p>${wStats(w)}</p>
-      <div class="row"><span class="muted">${k === 'blaster' ? 'Free' : '×' + save.armoury[k]}</span><button class="go" data-wp="${k}">Equip</button></div></div>`; }).join('')}</div>
-    ${list.length <= 1 ? '<p class="muted">Buy more weapons in the Hangar shop, or fuse new ones in the Fusion Lab.</p>' : ''}
+      <div class="row"><span class="muted">${FREE_WEAPONS.includes(k) ? 'Free' : '×' + save.armoury[k]}</span><button class="go" data-wp="${k}">Equip</button></div></div>`; }).join('')}</div>
+    ${list.length <= 1 ? `<p class="muted">${titan ? 'Buy Titan weapons in the Hangar shop.' : 'Buy more weapons in the Hangar shop, or fuse new ones in the Fusion Lab.'}</p>` : ''}
     <div class="btns"><button class="ghost" id="wpDone">Done</button></div>`, () => {
     $('wpDone').onclick = () => { closeDialog(); refreshScreen(); };
     if ($('wpOff')) $('wpOff').onclick = () => { unequipWeapon(m); toast(`${cur.name} is back in your armoury.`); weaponPicker(uid); };
@@ -962,8 +974,9 @@ function weaponPicker(uid) {
 // Pick which mech gets a weapon (from the shop).
 function equipOnPicker(key) {
   const w = D.WEAPONS[key];
-  const list = squadMechs().concat(save.mechs.filter(m => !save.squad.includes(m.uid)));
-  dialog(`<h2>Equip the ${w.name}</h2><p class="muted">${wStats(w)}</p>
+  const list = squadMechs().concat(save.mechs.filter(m => !save.squad.includes(m.uid))).filter(m => D.fitsWeapon(m, key));
+  dialog(`<h2>Equip the ${w.name}</h2><p class="muted">${wStats(w)}${w.titan ? ' · Titan weapon' : ''}</p>
+    ${list.length ? '' : `<p>${w.titan ? 'You need a Titan to carry this. Buy one in the Mechs section of the shop.' : 'Only regular mechs can carry this.'}</p>`}
     <div class="grid">${list.map(m => `<div class="card pc">${mechPic(m, 'full', D.CLANS[save.clan || 'thornroot'].color)}<h3>${esc(m.name)}</h3><p>Has: ${D.WEAPONS[m.weapon].name}</p>
       <div class="row">${m.weapon === key ? '<span class="tag">Equipped</span>' : `<button class="go" data-eqon="${m.uid}">Equip</button>`}</div></div>`).join('')}</div>
     <div class="btns"><button class="ghost" id="eoDone">Not now</button></div>`, () => {
@@ -978,12 +991,11 @@ function equipOnPicker(key) {
 
 function wsWeapon(body, m) {
   const w = D.WEAPONS[m.weapon];
-  const avail = ownedWeapons().filter(k => k !== m.weapon);
-  if (!avail.includes('blaster') && m.weapon !== 'blaster') avail.unshift('blaster');
-  body.innerHTML = `<div class="card pc sel">${weaponIcon(w)}<h3>${w.name}${w.fused ? ' <span class="tag t">Fused</span>' : ''}</h3><p>${w.desc}</p><p>${wStats(w)}</p>
-      <div class="row">${m.weapon !== 'blaster' ? '<button class="ghost" id="wUnequip">Unequip</button>' : '<span class="muted">The free starter gun</span>'}</div></div>
+  const avail = weaponChoices(m);
+  body.innerHTML = `${D.isTitan(m) ? '<p class="muted">Titans carry Titan weapons only.</p>' : ''}<div class="card pc sel">${weaponIcon(w)}<h3>${w.name}${w.fused ? ' <span class="tag t">Fused</span>' : ''}${w.titan ? ' <span class="tag t">Titan</span>' : ''}</h3><p>${w.desc}</p><p>${wStats(w)}</p>
+      <div class="row">${!FREE_WEAPONS.includes(m.weapon) ? '<button class="ghost" id="wUnequip">Unequip</button>' : '<span class="muted">The free starter gun</span>'}</div></div>
     <h3 style="margin-top:12px">Your armoury: tap Equip to swap</h3>
-    <div class="grid">${avail.map(k => `<div class="card pc">${weaponIcon(D.WEAPONS[k])}<h3>${D.WEAPONS[k].name}</h3><p>${D.WEAPONS[k].desc}</p><p class="muted">${wStats(D.WEAPONS[k])}</p><div class="row"><span class="muted">${k === 'blaster' ? 'Free' : '×' + save.armoury[k]}</span><button class="go" data-eq="${k}">Equip</button></div></div>`).join('')}</div>
+    <div class="grid">${avail.map(k => `<div class="card pc">${weaponIcon(D.WEAPONS[k])}<h3>${D.WEAPONS[k].name}</h3><p>${D.WEAPONS[k].desc}</p><p class="muted">${wStats(D.WEAPONS[k])}</p><div class="row"><span class="muted">${FREE_WEAPONS.includes(k) ? 'Free' : '×' + save.armoury[k]}</span><button class="go" data-eq="${k}">Equip</button></div></div>`).join('')}</div>
     ${avail.length <= 1 ? '<p class="muted">Buy weapons in the Hangar shop, or fuse new ones in the Fusion Lab.</p>' : ''}`;
   if ($('wUnequip')) $('wUnequip').onclick = () => { unequipWeapon(m); toast(`${w.name} is back in your armoury.`); RENDER.workshop(); };
   body.querySelectorAll('[data-eq]').forEach(b => b.onclick = () => { equipWeapon(m, b.dataset.eq); RENDER.workshop(); });

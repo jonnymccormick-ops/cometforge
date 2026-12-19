@@ -148,7 +148,8 @@ export function weaponIcon(w) {
         <circle cx="54" cy="34" r="7" fill="${c}"/><circle cx="54" cy="34" r="3" fill="#fff"/>`;
   }
   if (w.fused) b += `<path d="M10 8 l2.5 5 5 2.5 -5 2.5 -2.5 5 -2.5 -5 -5 -2.5 5 -2.5z" fill="#ffc61a"/>`;
-  return svg(b);
+  if (w.titan) b += `<rect x="44" y="4" width="16" height="14" rx="2" fill="#ff7a1a"/><text x="52" y="15" text-anchor="middle" font-size="11" font-weight="700" fill="#1a0d02">T</text>`;
+  return svg(b, w.titan ? 'titanw' : '');
 }
 
 export function strikeIcon(k) {

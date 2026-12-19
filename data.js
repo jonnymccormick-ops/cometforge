@@ -323,6 +323,34 @@ export const WEAPONS = {
   genesis:    { name: 'Genesis Swarm',   kind: 'rocket', dmg: 38, rate: 1.2,  speed: 55,  range: 100, splash: 7, color: 0xfff7d0, fused: true, multi: 6, home: 1, fire: 1,
     desc: 'Six homing rockets that set the ground alight. The best in the galaxy.' },
 };
+// Titan weapons: much bigger guns that only Titans can carry. Titans can't
+// use regular mech weapons, and regular mechs can't lift these.
+Object.assign(WEAPONS, {
+  titancannon: { name: 'Titan Siege Cannon', kind: 'bolt',  dmg: 60,  rate: 0.9,  speed: 80,  range: 100, splash: 6,  color: 0xffb070, cost: 0, titan: true,
+    desc: 'Every Titan\'s starter gun. Huge exploding shells.' },
+  gatling:     { name: 'Titan Gatling',      kind: 'bolt',  dmg: 7,   rate: 0.08, speed: 105, range: 90,  splash: 0,  color: 0xffe08a, cost: 2500, titan: true,
+    desc: 'Six spinning barrels. A wall of bullets.' },
+  quakehammer: { name: 'Quake Hammer',       kind: 'lob',   dmg: 120, rate: 2.2,  speed: 0,   range: 110, splash: 14, color: 0xd0a070, cost: 3500, titan: true, multi: 2,
+    desc: 'Two giant shells that flatten whole city blocks.' },
+  sunlance:    { name: 'Sun Lance',          kind: 'beam',  dmg: 200, rate: 2.0,  speed: 0,   range: 180, splash: 0,  color: 0xffd040, cost: 4500, titan: true, burn: 1, sector: 1,
+    desc: 'A beam of sunlight that sets targets on fire from very far away.' },
+  stormcaller: { name: 'Stormcaller Array',  kind: 'beam',  dmg: 60,  rate: 1.0,  speed: 0,   range: 90,  splash: 0,  color: 0xfff27a, cost: 5200, titan: true, chain: 6, sector: 2,
+    desc: 'Lightning that jumps to six more enemies.' },
+  hellfire:    { name: 'Hellfire Battery',   kind: 'rocket', dmg: 30, rate: 1.6,  speed: 50,  range: 110, splash: 5,  color: 0xff5020, cost: 6000, titan: true, multi: 8, home: 1, fire: 1, sector: 3,
+    desc: 'Eight homing fire rockets at once.' },
+  cryostorm:   { name: 'Cryo Storm Cannon',  kind: 'lob',   dmg: 90,  rate: 2.2,  speed: 0,   range: 110, splash: 12, color: 0x9af0ff, cost: 7000, titan: true, multi: 3, freeze: 1, sector: 4,
+    desc: 'Three ice bombs that slow everything around them.' },
+  railstorm:   { name: 'Titan Rail Driver',  kind: 'beam',  dmg: 320, rate: 2.8,  speed: 0,   range: 200, splash: 0,  color: 0xa8d0ff, cost: 8500, titan: true, sector: 5,
+    desc: 'One enormous hit that can knock out a mech in a single shot.' },
+  infernowall: { name: 'Inferno Wave',       kind: 'flame', dmg: 12,  rate: 0.1,  speed: 0,   range: 40,  splash: 0,  color: 0xff7a1a, cost: 9000, titan: true, burn: 1, sector: 6,
+    desc: 'A wave of fire as long as a street.' },
+  worldbreaker:{ name: 'Worldbreaker',       kind: 'lob',   dmg: 260, rate: 2.6,  speed: 0,   range: 120, splash: 20, color: 0xfff0a0, cost: 12000, titan: true, chain: 3, fire: 1, sector: 7,
+    desc: 'The strongest weapon in the galaxy. Only a Titan can fire it.' },
+});
+export const isTitanChassis = (chassis) => CHASSIS[chassis]?.cls === 'Titan';
+// Can this mech use this weapon? Titans use Titan weapons; other mechs use the rest.
+export const fitsWeapon = (mech, key) => !!WEAPONS[key] && !!WEAPONS[key].titan === isTitanChassis(mech.chassis);
+export const defaultWeapon = (mech) => isTitanChassis(mech.chassis) ? 'titancannon' : 'blaster';
 export const SHOP_WEAPONS = Object.keys(WEAPONS).filter(k => !WEAPONS[k].fused).sort((a, b) => (WEAPONS[a].sector || 0) - (WEAPONS[b].sector || 0) || WEAPONS[a].cost - WEAPONS[b].cost);
 
 // Fusion recipes: two weapons go in, one new weapon comes out.
@@ -501,6 +529,7 @@ export function xpForLevel(level) { return 150 * level; }
 const SAVE_KEY = 'cometforge-save-v1';
 let uidCounter = 1;
 export function newMech(chassis, weapon = 'blaster') {
+  if (isTitanChassis(chassis) && !WEAPONS[weapon]?.titan) weapon = 'titancannon';
   return { uid: 'm' + Date.now().toString(36) + (uidCounter++), chassis, weapon, name: CHASSIS[chassis].name,
     up: { shield: 0, armour: 0, weapon: 0 }, parts: Object.assign({}, DEFAULT_PARTS), paint: Object.assign({}, PAINTS[0]) };
 }
@@ -545,6 +574,13 @@ export function fillSave(s) {
     m.parts = Object.assign({}, DEFAULT_PARTS, m.parts);
     m.paint = Object.assign({}, PAINTS[0], m.paint);
     if (!m.name) m.name = CHASSIS[m.chassis].name;
+  }
+  // Titans now carry Titan weapons only. Anything else goes back in the armoury.
+  for (const m of s.mechs) {
+    if (!WEAPONS[m.weapon] || !fitsWeapon(m, m.weapon)) {
+      if (WEAPONS[m.weapon] && m.weapon !== 'blaster') s.armoury[m.weapon] = (s.armoury[m.weapon] || 0) + 1;
+      m.weapon = defaultWeapon(m);
+    }
   }
   fixSquad(s);
   return s;
@@ -673,7 +709,7 @@ export function missionEnemies(worldIndex, kind, replays) {
     : tier < 3 ? ['swiftwing', 'ironhorn', 'hammerhead', 'bastion'] : ['swiftwing', 'ironhorn', 'bastion', 'hammerhead', 'bastion'];
   let weapons = tier < 1 ? ['blaster', 'blaster', 'rocket'] : tier < 2 ? ['blaster', 'rocket', 'frost', 'flamer'] : ['rocket', 'shock', 'rail', 'mortar', 'blaster'];
   // Far sectors use their own new weapons too.
-  const local = Object.keys(WEAPONS).filter(k => WEAPONS[k].sector && WEAPONS[k].sector <= w.sector);
+  const local = Object.keys(WEAPONS).filter(k => WEAPONS[k].sector && !WEAPONS[k].titan && WEAPONS[k].sector <= w.sector);
   if (local.length) weapons = weapons.concat(local, local);
   const count = kind === 'boss' ? 3 + Math.floor(Math.min(tier, 3.5)) : 4 + Math.floor(Math.min(tier, 3.5) * 1.5);
   const lvl = Math.floor(tier);
@@ -688,6 +724,7 @@ export function missionEnemies(worldIndex, kind, replays) {
 
 export function makeEnemyMech(spec) {
   const m = newMech(spec.chassis, spec.weapon);
+  m.weapon = spec.weapon || m.weapon;   // enemy Titans keep the weapon the mission gives them
   const l = Math.min(spec.lvl || 0, 4);
   m.up = { shield: l, armour: l, weapon: l };
   m.parts = { legs: l >= 3 ? 'runner' : 'walker', arms: l >= 2 ? 'twin' : 'single', head: l >= 1 ? 'horns' : 'visor', back: l >= 3 ? 'plates' : 'none' };
