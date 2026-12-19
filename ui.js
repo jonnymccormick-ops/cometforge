@@ -24,6 +24,7 @@ const preview = { scene: null, camera: null, mech: null, data: null, spin: 0, mo
 const input = { moveX: 0, moveY: 0, lookDX: 0, lookDY: 0, turn: 0, fire: false, autoFire: false, touch: false, skill: false, strike: false, swap: false };
 const keys = new Set();
 let hangarLook = null;
+let galaxyFocus = null;
 let hangarTab = 'squad', workshopTab = 'parts', workshopMech = null, fuseA = null, fuseB = null;
 
 // ---------------- Saving ----------------
@@ -370,7 +371,7 @@ function clanPicker(first) {
   const draw = () => dialog(`<h2>${first ? 'Welcome, pilot!' : 'Pick your clan'}</h2>
     ${first ? `<p>Every clan has a secret skill that only its pilots can use. Which clan will you lead?</p>
       <p><label>Your pilot name<br><input id="cName" maxlength="16" value="${esc(save.pilot === 'Pilot' ? '' : save.pilot)}" placeholder="Pilot"></label></p>` : ''}
-    <div class="clans">${Object.entries(D.CLANS).map(([k, c]) => `<button data-clan="${k}" class="${pick === k ? 'on' : ''}" style="border-left:6px solid ${c.css}"><b>${c.name}</b><span>${c.skill}</span><span class="muted">${c.desc}</span></button>`).join('')}</div>
+    <div class="clans">${Object.entries(D.CLANS).filter(([, c]) => !c.enemy).map(([k, c]) => `<button data-clan="${k}" class="${pick === k ? 'on' : ''}" style="border-left:6px solid ${c.css}"><b>${c.name}</b><span>${c.skill}</span><span class="muted">${c.desc}</span></button>`).join('')}</div>
     <div class="btns"><button class="go" id="cGo" ${pick ? '' : 'disabled'}>${first ? 'Start my clan' : 'Done'}</button></div>`, (box) => {
     box.querySelectorAll('[data-clan]').forEach(b => b.onclick = () => {
       if (first) save.pilot = ($('cName').value.trim() || 'Pilot').slice(0, 16);
@@ -394,29 +395,85 @@ function clanPicker(first) {
 }
 
 // ----- Galaxy -----
+// ----- Galaxy map -----
+// Planets spread out across sectors of space. Scroll around, tap a planet.
+const GMAP = { w: 2600, h: 1500 };
+function seeded(seed) { return () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646; }
+function galaxySvg(reached) {
+  const r = seeded(7), W = GMAP.w, H = GMAP.h;
+  let stars = '';
+  for (let k = 0; k < 420; k++) stars += `<circle cx="${(r() * W).toFixed(0)}" cy="${(r() * H).toFixed(0)}" r="${(r() * 1.6 + 0.3).toFixed(1)}" fill="#fff" opacity="${(r() * 0.7 + 0.2).toFixed(2)}"/>`;
+  const defs = D.SECTORS.map((s, i) => `<radialGradient id="neb${i}"><stop offset="0" stop-color="${s.color}" stop-opacity="${i <= reached ? 0.42 : 0.14}"/><stop offset=".55" stop-color="${s.color}" stop-opacity="${i <= reached ? 0.14 : 0.05}"/><stop offset="1" stop-color="${s.color}" stop-opacity="0"/></radialGradient>`).join('');
+  const nebs = D.SECTORS.map((s, i) => {
+    const ws = D.WORLDS.filter(w => w.sector === i);
+    const cx = ws.reduce((t, w) => t + w.x, 0) / ws.length / 100 * W, cy = ws.reduce((t, w) => t + w.y, 0) / ws.length / 100 * H;
+    return `<ellipse cx="${cx}" cy="${cy}" rx="${W * 0.2}" ry="${H * 0.26}" fill="url(#neb${i})"/><ellipse cx="${cx + 60}" cy="${cy - 40}" rx="${W * 0.11}" ry="${H * 0.14}" fill="url(#neb${i})"/>`;
+  }).join('');
+  let lanes = '';
+  for (let i = 1; i < D.WORLDS.length; i++) {
+    const a = D.WORLDS[i - 1], b = D.WORLDS[i], open = D.worldUnlocked(save, i);
+    const ax = a.x / 100 * W, ay = a.y / 100 * H, bx = b.x / 100 * W, by = b.y / 100 * H;
+    const mx = (ax + bx) / 2 + (by - ay) * 0.18, my = (ay + by) / 2 - (bx - ax) * 0.18;
+    lanes += `<path d="M${ax} ${ay} Q${mx} ${my} ${bx} ${by}" fill="none" stroke="${open ? '#5fe1ff' : '#3a4566'}" stroke-width="${open ? 3 : 2}" stroke-dasharray="${open ? '10 8' : '4 10'}" opacity="${open ? 0.75 : 0.5}"/>`;
+  }
+  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><defs>${defs}</defs>${nebs}${stars}${lanes}</svg>`;
+}
+
 RENDER.galaxy = () => {
   const el = $('galaxy');
   const sq = D.squadCounts(save);
-  el.innerHTML = `<div class="stars"></div>${topbar('Galaxy map')}
-    <div class="topbar" style="margin-top:8px"><span class="chip">Squad: ${sq.mechs} of 5 mechs, ${sq.titans} of 1 Titan</span><button class="ghost" data-go="hangar">Change squad</button><button class="ghost" id="gDiff">${D.diffOf(save).name} mode</button></div>
-    <div class="planets">${D.WORLDS.map((w, i) => {
-      const open = D.worldUnlocked(save, i);
-      const pr = save.progress[w.id];
-      return `<div class="planet">
-        <div class="orb" style="background:radial-gradient(circle at 35% 35%, #fff4 0, ${w.planet} 35%, #000 140%)${open ? '' : ';filter:grayscale(1) brightness(.5)'}"></div>
-        ${open ? '' : `<div class="locked">Beat ${esc(D.WORLDS[i - 1].boss.name)} to unlock</div>`}
-        <h3>${esc(w.name)}</h3>
-        <p>${esc(w.blurb)} Ruled by the ${D.CLANS[w.clan].name} clan.</p>
-        <div class="row">
-          <button ${open ? '' : 'disabled'} data-m="battle" data-w="${i}">${pr.battle ? 'Battle again' : 'Battle'}</button>
-          <button class="${pr.battle && !pr.boss ? 'go' : ''}" ${open && pr.battle ? '' : 'disabled'} data-m="boss" data-w="${i}">Boss: ${esc(w.boss.name)}</button>
-        </div>
-        ${pr.boss ? '<span class="done">Boss beaten</span>' : pr.battle ? '<span class="muted">Boss Titan ready</span>' : ''}
-      </div>`;
-    }).join('')}</div>`;
+  const reached = D.sectorReached(save);
+  const frontier = D.WORLDS.reduce((f, w, i) => D.worldUnlocked(save, i) ? i : f, 0);
+  if (galaxyFocus == null || !D.WORLDS[galaxyFocus]) galaxyFocus = frontier;
+  const W = GMAP.w, H = GMAP.h;
+  const planets = D.WORLDS.map((w, i) => {
+    const open = D.worldUnlocked(save, i), pr = save.progress[w.id];
+    const size = 56 + (i % 3) * 10 + (w.sector * 4);
+    const st = !open ? 'Locked' : pr.boss ? 'Boss beaten' : pr.battle ? 'Boss ready' : 'New';
+    return `<button class="gp ${open ? '' : 'off'} ${i === galaxyFocus ? 'sel' : ''} ${i === frontier ? 'here' : ''}" data-gw="${i}" style="left:${w.x / 100 * W}px;top:${w.y / 100 * H}px">
+      <span class="orb ${i % 2 ? 'ring' : ''}" style="--s:${size}px;--glow:${w.planet}88;background:radial-gradient(circle at 35% 35%, #fff6 0, ${w.planet} 38%, #000 135%)"></span>
+      <span class="nm">${esc(w.name)}</span><span class="st" style="color:${pr.boss ? 'var(--gold)' : open ? '#5fe1ff' : '#8a93a8'}">${st}</span></button>`;
+  }).join('');
+  const labels = D.SECTORS.map((s, i) => {
+    const ws = D.WORLDS.filter(w => w.sector === i);
+    const top = Math.min(...ws.map(w => w.y)), cx = ws.reduce((t, w) => t + w.x, 0) / ws.length;
+    return `<div class="gsec" style="left:${cx / 100 * W}px;top:${Math.max(4, top - 13) / 100 * H}px;color:${s.color};${i > reached ? 'opacity:.45' : ''}">${esc(s.name)}<small>${i > reached ? 'Locked sector' : esc(s.blurb)}</small></div>`;
+  }).join('');
+  el.innerHTML = `<div class="gmap" id="gmap"><div class="gspace" style="width:${W}px;height:${H}px">${galaxySvg(reached)}${labels}${planets}</div></div>
+    ${topbar('Galaxy map')}
+    <div class="topbar gbar"><span class="chip">Squad: ${sq.mechs} of 5 mechs, ${sq.titans} of 1 Titan</span><button class="ghost" data-go="hangar">Change squad</button><button class="ghost" id="gDiff">${D.diffOf(save).name} mode</button></div>
+    <div class="ginfo" id="ginfo"></div>`;
   bindGo(el);
-  el.querySelectorAll('[data-m]').forEach(b => b.onclick = () => launch(makeMission(b.dataset.m, +b.dataset.w), 'galaxy'));
   $('gDiff').onclick = settings;
+  const info = () => {
+    const i = galaxyFocus, w = D.WORLDS[i], open = D.worldUnlocked(save, i), pr = save.progress[w.id], c = D.CLANS[w.clan], s = D.SECTORS[w.sector];
+    const prev = D.WORLDS[i - 1];
+    $('ginfo').innerHTML = `<div class="muted" style="color:${s.color};font-weight:700">${esc(s.name)}</div><h2>${esc(w.name)}</h2>
+      <div class="clanrow"><i style="background:${c.css}"></i><b>${esc(c.name)} clan</b><span class="muted">${esc(c.skill)}</span></div>
+      <p>${esc(w.blurb)}</p>
+      ${open ? '' : `<p><b>Locked.</b> Beat ${esc(prev.boss.name)} on ${esc(prev.name)} to fly here.</p>`}
+      <div class="row">
+        <button ${open ? '' : 'disabled'} class="${open && !pr.battle ? 'go' : ''}" data-m="battle" data-w="${i}">${pr.battle ? 'Battle again' : 'Battle'}</button>
+        <button class="${pr.battle && !pr.boss ? 'go' : ''}" ${open && pr.battle ? '' : 'disabled'} data-m="boss" data-w="${i}">Boss: ${esc(w.boss.name)}</button>
+      </div>
+      ${open && !pr.battle ? '<p class="muted">Win a battle here to find the Boss Titan.</p>' : ''}`;
+    $('ginfo').querySelectorAll('[data-m]').forEach(b => b.onclick = () => launch(makeMission(b.dataset.m, +b.dataset.w), 'galaxy'));
+    el.querySelectorAll('.gp').forEach(b => b.classList.toggle('sel', +b.dataset.gw === i));
+  };
+  info();
+  const map = $('gmap');
+  let drag = null, moved = 0;
+  el.querySelectorAll('.gp').forEach(b => b.onclick = () => { if (moved > 6) return; galaxyFocus = +b.dataset.gw; sfx('ui'); info(); centreOn(galaxyFocus, true); });
+  const centreOn = (i, smooth) => {
+    const w = D.WORLDS[i], portrait = window.innerHeight > window.innerWidth;
+    const x = w.x / 100 * W - map.clientWidth * (portrait ? 0.5 : 0.6), y = w.y / 100 * H - map.clientHeight * (portrait ? 0.35 : 0.45);
+    if (map.scrollTo) map.scrollTo({ left: x, top: y, behavior: smooth ? 'smooth' : 'auto' }); else { map.scrollLeft = x; map.scrollTop = y; }
+  };
+  centreOn(galaxyFocus, false);
+  // Drag to look around with a mouse (touch already scrolls).
+  map.onpointerdown = (e) => { if (e.pointerType !== 'mouse') return; drag = { x: e.clientX, y: e.clientY, l: map.scrollLeft, t: map.scrollTop }; moved = 0; };
+  map.onpointermove = (e) => { if (!drag) return; moved = Math.hypot(e.clientX - drag.x, e.clientY - drag.y); map.scrollLeft = drag.l - (e.clientX - drag.x); map.scrollTop = drag.t - (e.clientY - drag.y); };
+  map.onpointerup = map.onpointerleave = () => { drag = null; setTimeout(() => { moved = 0; }, 0); };
 };
 
 function makeMission(kind, wi) {
@@ -427,9 +484,10 @@ function makeMission(kind, wi) {
   const replays = Math.min(pr.replays || 0, df.replays ?? 99);
   const map = D.randomMap(world, (Math.random() * 1e9) | 0, kind);
   const enemies = D.scaleEnemies(D.missionEnemies(wi, kind, replays), df.count, df.titans !== false);
-  if (kind === 'boss') enemies.push({ chassis: 'skybreaker', weapon: ['rocket', 'frost', 'shock'][wi], lvl: wi, boss: true, i: 20, j: 4 });
+  const tier = D.worldTier(wi);
+  if (kind === 'boss') enemies.push({ chassis: world.sector >= 2 ? 'dawnhammer' : 'skybreaker', weapon: world.boss.weapon || 'rocket', lvl: Math.floor(tier), boss: true, i: 20, j: 4 });
   return { kind, world, worldIndex: wi, map, enemies, boss: kind === 'boss' ? world.boss : null,
-    enemyDmg: 0.48 + 0.08 * wi + Math.min(replays, 4) * 0.02, bossHpMult: (kind === 'boss' && !pr.boss ? 0.85 : 1) + 0.15 * Math.min(replays, 5),
+    enemyDmg: 0.48 + 0.08 * Math.min(tier, 4.5) + Math.min(replays, 4) * 0.02, bossHpMult: (kind === 'boss' && !pr.boss ? 0.85 : 1) + 0.15 * Math.min(replays, 5),
     title: kind === 'boss' ? `${world.name}: Boss ${world.boss.name}` : `${world.name}: Battle` };
 }
 
@@ -455,7 +513,8 @@ RENDER.league = () => {
 function makeLeagueMission() {
   const lg = save.league;
   const opp = D.leagueOpponent(lg);
-  const wi = Math.floor(Math.random() * 3);
+  const open = D.WORLDS.map((w, i) => i).filter(i => D.worldUnlocked(save, i));
+  const wi = open[Math.floor(Math.random() * open.length)] || 0;
   const world = D.WORLDS[wi];
   const tierF = Math.min(2.6, lg.tier * 0.65 + opp.skill);
   const enemies = D.scaleEnemies(D.missionEnemies(Math.min(2, Math.floor(tierF)), 'battle', Math.max(0, lg.tier - 1) * 2), D.diffOf(save).count, D.diffOf(save).titans !== false);
@@ -524,15 +583,17 @@ function hangarShop(body) {
     return `<div class="card pc">${mechPic(D.newMech(k), 'full', D.CLANS[save.clan || 'thornroot'].color)}<h3>${c.name}</h3><p>${c.cls}${c.cls === 'Titan' ? ': 4x the size and power. Goes in the Titan bay.' : ''}</p>
       <p>Armour ${c.hp} · Speed ${c.speed}</p><div class="row">${price(c.cost, c.salvage)}<button data-buy-mech="${k}" ${canPay(c.cost, c.salvage) ? '' : 'disabled'}>Buy</button></div></div>`;
   }).join('');
+  const reached = D.sectorReached(save);
+  const lockedIn = (sec) => `<span class="tag">Found in ${D.SECTORS[sec].name}</span>`;
   const weaponCards = D.SHOP_WEAPONS.filter(k => D.WEAPONS[k].cost > 0).map(k => {
-    const w = D.WEAPONS[k];
-    return `<div class="card pc">${weaponIcon(w)}<h3>${w.name}</h3><p>${w.desc}</p><p>In your armoury: ${save.armoury[k] || 0}</p>
-      <div class="row">${price(w.cost)}<button data-buy-w="${k}" ${canPay(w.cost) ? '' : 'disabled'}>Buy</button></div></div>`;
+    const w = D.WEAPONS[k], locked = (w.sector || 0) > reached;
+    return `<div class="card pc" style="${locked ? 'opacity:.55' : ''}">${weaponIcon(w)}<h3>${w.name}</h3><p>${w.desc}</p><p>In your armoury: ${save.armoury[k] || 0}</p>
+      <div class="row">${locked ? lockedIn(w.sector) : `${price(w.cost)}<button data-buy-w="${k}" ${canPay(w.cost) ? '' : 'disabled'}>Buy</button>`}</div></div>`;
   }).join('');
   const strikeCards = Object.entries(D.STRIKES).map(([k, s]) => {
-    const own = save.strikes[k];
-    return `<div class="card pc ${save.strike === k ? 'sel' : ''}">${strikeIcon(k)}<h3>${s.name}</h3><p>${s.desc}</p><div class="row">
-      ${own ? (save.strike === k ? '<span class="tag">In use</span>' : `<button data-use-strike="${k}">Use this one</button>`) : `${price(s.cost, s.salvage)}<button data-buy-strike="${k}" ${canPay(s.cost, s.salvage) ? '' : 'disabled'}>Buy</button>`}
+    const own = save.strikes[k], locked = !own && (s.sector || 0) > reached;
+    return `<div class="card pc ${save.strike === k ? 'sel' : ''}" style="${locked ? 'opacity:.55' : ''}">${strikeIcon(k)}<h3>${s.name}</h3><p>${s.desc}</p><div class="row">
+      ${locked ? lockedIn(s.sector) : own ? (save.strike === k ? '<span class="tag">In use</span>' : `<button data-use-strike="${k}">Use this one</button>`) : `${price(s.cost, s.salvage)}<button data-buy-strike="${k}" ${canPay(s.cost, s.salvage) ? '' : 'disabled'}>Buy</button>`}
       </div></div>`;
   }).join('');
   const droneCards = Object.entries(D.DRONE).map(([k, d]) => {
@@ -731,6 +792,7 @@ function checkMedals() {
     ['first_win', s.wins >= 1], ['wrecker', s.blocks >= 100], ['smasher', s.blocks >= 1000], ['boss1', s.bosses >= 1],
     ['champion', D.WORLDS.every(w => save.progress[w.id].boss)], ['skyhammer', s.strikes >= 1], ['scrapper', s.salvage >= 25],
     ['builder', s.customPlays >= 1], ['ace', save.level >= 5],
+    ['explorer', D.sectorReached(save) >= 1], ['voyager', D.sectorReached(save) >= 3],
   ];
   for (const [id, ok] of rules) if (ok && award(id)) out.push(id);
   return out;
@@ -749,7 +811,7 @@ RENDER.maker = () => {
     <div class="tools">
       <label>Map name<br><input id="mkName" maxlength="20" value="${esc(m.name)}"></label>
       <div><b>World</b><div class="toolset">${Object.entries(D.THEMES).map(([k, t]) => `<button data-theme="${k}" class="${m.theme === k ? 'on' : ''}">${t.name}</button>`).join('')}</div></div>
-      <div><b>Draw</b><div class="toolset">${tool('build', 'Building')}${tool('lava', 'Lava')}${tool('ice', 'Ice')}${tool('erase', 'Eraser')}${tool('enemy', 'Enemy')}${tool('start', 'Your start')}</div></div>
+      <div><b>Draw</b><div class="toolset">${tool('build', 'Building')}${tool('lava', 'Lava')}${tool('ice', 'Ice')}${tool('acid', 'Toxic pool')}${tool('mud', 'Sinking sand')}${tool('erase', 'Eraser')}${tool('enemy', 'Enemy')}${tool('start', 'Your start')}</div></div>
       <div id="mkOpt"></div>
       <div class="toolset"><button class="go" id="mkPlay">Play this map</button><button id="mkRandom">Random city</button><button class="ghost" id="mkClear">Clear</button></div>
       <div><b>Save slots</b><div class="toolset">${[0, 1, 2].map(i => `<button data-save="${i}">Save ${i + 1}</button><button class="ghost" data-load="${i}" ${save.maps[i] ? '' : 'disabled'}>Load ${i + 1}${save.maps[i] ? ': ' + esc(save.maps[i].name) : ''}</button>`).join('')}</div></div>
@@ -804,6 +866,8 @@ function paintCell(i, j, first) {
   if (t === 'build') { if (!(m.start.i === i && m.start.j === j)) { m.h[k] = first && m.h[k] === mk.h ? Math.min(D.MAX_H, m.h[k] + 1) : mk.h; m.g[k] = 0; } }
   else if (t === 'lava') { m.g[k] = 1; m.h[k] = 0; }
   else if (t === 'ice') { m.g[k] = 2; m.h[k] = 0; }
+  else if (t === 'acid') { m.g[k] = 3; m.h[k] = 0; }
+  else if (t === 'mud') { m.g[k] = 4; m.h[k] = 0; }
   else if (t === 'erase') { m.g[k] = 0; m.h[k] = 0; m.enemies = m.enemies.filter(e => e.i !== i || e.j !== j); }
   else if (t === 'enemy' && first) {
     const at = m.enemies.findIndex(e => e.i === i && e.j === j);
@@ -829,6 +893,8 @@ function drawMaker() {
     const k = j * D.GRID + i;
     if (m.g[k] === 1) { g.fillStyle = '#ff5a10'; g.fillRect(i * s, j * s, s, s); }
     if (m.g[k] === 2) { g.fillStyle = '#bfe8ff'; g.fillRect(i * s, j * s, s, s); }
+    if (m.g[k] === 3) { g.fillStyle = '#7cff4a'; g.fillRect(i * s, j * s, s, s); }
+    if (m.g[k] === 4) { g.fillStyle = '#9a7a4a'; g.fillRect(i * s, j * s, s, s); }
     if (m.h[k] > 0) {
       const l = 30 + m.h[k] * 7;
       g.fillStyle = `hsl(220 12% ${l}%)`; g.fillRect(i * s + 0.5, j * s + 0.5, s - 1, s - 1);
@@ -901,7 +967,7 @@ function applyResult(b) {
   const won = b.state === 'won';
   const mi = b.mission, t = b.tally;
   const wi = mi.worldIndex || 0;
-  const before = { level: save.level, rank: D.rankFor(save.level).name, tier: save.league.tier };
+  const before = { level: save.level, rank: D.rankFor(save.level).name, tier: save.league.tier, sector: D.sectorReached(save) };
   let bonus = 0;
   if (mi.kind === 'battle') { const done = save.progress[mi.world.id].battle; bonus = won ? (done ? 150 + 100 * wi : 300 + 150 * wi) : 0; }
   else if (mi.kind === 'boss') { const done = save.progress[mi.world.id].boss; bonus = won ? (done ? 400 + 150 * wi : 800 + 300 * wi) : 0; }
@@ -922,6 +988,12 @@ function applyResult(b) {
   }
   // Level ups.
   const levelMsgs = [];
+  const sectorNow = D.sectorReached(save);
+  if (sectorNow > before.sector) {
+    const sc = D.SECTORS[sectorNow];
+    levelMsgs.push(`New sector unlocked: ${sc.name}! New worlds, clans, weapons and Mothership specials are waiting.`);
+    galaxyFocus = D.WORLDS.findIndex(w => w.sector === sectorNow);
+  }
   while (save.xp >= D.xpForLevel(save.level)) {
     save.xp -= D.xpForLevel(save.level);
     save.level++;

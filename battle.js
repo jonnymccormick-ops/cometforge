@@ -17,6 +17,15 @@ const BLOCK_HP = 30;
 
 function rand(a, b) { return a + Math.random() * (b - a); }
 function angleDiff(a, b) { let d = b - a; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return d; }
+// Dangers that fall on some worlds: how often, how big and the warning colour.
+const HAZARD_STRIKES = {
+  bolt:   { every: [2, 3.5], r: 6,  color: 0xffe066 },
+  meteor: { every: [2.4, 4], r: 7,  color: 0xff7a1a },
+  geyser: { every: [2, 3.2], r: 5,  color: 0x7ff0ff },
+  shard:  { every: [2.2, 3.6], r: 6, color: 0xff7ae0 },
+  flare:  { every: [3, 4.5], r: 10, color: 0xffd040 },
+};
+
 function cellOf(x) { return Math.floor((x + HALF) / CELL); }
 function cellCentre(i) { return -HALF + i * CELL + CELL / 2; }
 function forward(yaw, out = V()) { return out.set(-Math.sin(yaw), 0, -Math.cos(yaw)); }
@@ -29,7 +38,7 @@ class Blocks {
     let total = 0;
     for (let k = 0; k < GRID * GRID; k++) total += Math.min(map.h[k] || 0, MAX_H);
     const geo = GFX.fancy ? boxGeo(CELL * 0.95, CELL * 0.95, CELL * 0.95) : new THREE.BoxGeometry(CELL * 0.97, CELL * 0.97, CELL * 0.97);
-    const mat = solid(0xffffff, { map: windowTexture(), metalness: 0.35, roughness: 0.55 });
+    const mat = solid(0xffffff, { map: windowTexture(theme.win), metalness: 0.35, roughness: 0.55 });
     this.mat = mat;
     this.mesh = new THREE.InstancedMesh(geo, mat, Math.max(total, 1));
     this.mesh.count = total;
@@ -129,10 +138,12 @@ class Blocks {
   }
 }
 
-let winTex = null;
-function windowTexture() {
-  if (winTex !== null) return winTex || null;
-  winTex = false;
+const winTexs = new Map();
+function windowTexture(lit) {
+  const key = lit || 'std';
+  if (winTexs.has(key)) return winTexs.get(key) || null;
+  winTexs.set(key, false);
+  let winTex = false;
   try {
     const c = document.createElement('canvas');
     c.width = c.height = 64;
@@ -145,8 +156,8 @@ function windowTexture() {
     g.fillStyle = '#7d828c'; g.fillRect(0, 0, 128, 3); g.fillRect(0, 125, 128, 3); g.fillRect(0, 0, 3, 128); g.fillRect(125, 0, 3, 128); g.fillRect(62, 0, 3, 40);
     g.fillStyle = '#2b2f38'; g.fillRect(8, 44, 112, 30);
     for (let x = 0; x < 4; x++) {
-      const lit = Math.random() < 0.55;
-      g.fillStyle = lit ? (Math.random() < 0.5 ? '#ffd88a' : '#8fd6ff') : '#3c4658';
+      const lit2 = Math.random() < 0.55;
+      g.fillStyle = lit2 ? (lit || (Math.random() < 0.5 ? '#ffd88a' : '#8fd6ff')) : '#3c4658';
       g.fillRect(11 + x * 27.5, 47, 24, 24);
       g.fillStyle = 'rgba(255,255,255,0.25)'; g.fillRect(11 + x * 27.5, 47, 24, 4);
     }
@@ -157,6 +168,7 @@ function windowTexture() {
     winTex = new THREE.CanvasTexture(c);
     winTex.colorSpace = THREE.SRGBColorSpace;
   } catch (e) { winTex = false; }
+  winTexs.set(key, winTex);
   return winTex || null;
 }
 
@@ -262,11 +274,12 @@ export class Battle {
   buildWorld() {
     const th = this.theme, sc = this.scene;
     sc.background = toonColor(th.sky, 0.2, 0.02);
-    const ice = th.hazard === 'ice';
-    sc.fog = new THREE.Fog(toonColor(th.fog, 0.15, 0.04), ice ? 50 : 80, ice ? 210 : 320);
+    sc.fog = new THREE.Fog(toonColor(th.fog, 0.15, 0.04), th.fogNear || 80, th.fogFar || 320);
+    this.strikeKind = th.strikes || (th.hazard === 'storm' ? 'bolt' : null);
+    const dark = th.atmo === 'dark';
     if (GFX.fancy) { this.sky = skyDome(th.sky, th.fog); sc.add(this.sky); }
-    sc.add(new THREE.HemisphereLight(0xffffff, th.ground, GFX.fancy ? 0.9 : 1.15));
-    const sun = new THREE.DirectionalLight(0xfff4e6, GFX.fancy ? 2.4 : 1.6);
+    sc.add(new THREE.HemisphereLight(dark ? 0x8aa8d8 : 0xffffff, th.ground, (GFX.fancy ? 0.9 : 1.15) * (dark ? 0.75 : 1)));
+    const sun = new THREE.DirectionalLight(dark ? 0xa8c8ff : 0xfff4e6, (GFX.fancy ? 2.4 : 1.6) * (dark ? 0.55 : 1));
     sun.position.set(60, 120, 40);
     sc.add(sun);
     useEnv(sc, 0.6);
@@ -335,7 +348,10 @@ export class Battle {
     const iceMat = GFX.fancy ? solid(0xbfe8ff) : new THREE.MeshLambertMaterial({ color: 0xbfe8ff, emissive: 0x335566 });
     const tileGeo = new THREE.PlaneGeometry(CELL, CELL);
     tileGeo.rotateX(-Math.PI / 2);
-    for (const [type, mat] of [[1, this.lavaMat], [2, iceMat]]) {
+    const acidMat = glowMat(th.poolColor || 0x7cff4a, 1.3);
+    this.acidMat = acidMat;
+    const mudMat = GFX.fancy ? solid(th.poolColor || 0x6a5030, { roughness: 0.95 }) : new THREE.MeshLambertMaterial({ color: th.poolColor || 0x6a5030 });
+    for (const [type, mat] of [[1, this.lavaMat], [2, iceMat], [3, acidMat], [4, mudMat]]) {
       const cells = [];
       for (let k = 0; k < g.length; k++) if (g[k] === type && !(this.mission.map.h[k] > 0)) cells.push(k);
       if (!cells.length) continue;
@@ -345,13 +361,26 @@ export class Battle {
       sc.add(inst);
     }
 
-    // Snow for the ice world.
-    if (ice) {
-      const n = 900, pos = new Float32Array(n * 3);
+    // Weather and floating bits in the air: snow, spores, sand, ash, bubbles...
+    const atmo = th.atmo || (th.hazard === 'ice' ? 'snow' : null);
+    const AT = {
+      snow:    { n: 900, color: 0xffffff, size: 0.5, vy: -6 },
+      spores:  { n: 500, color: 0xb8ff6a, size: 0.45, vy: 0.8, drift: 1.2, glow: true },
+      sand:    { n: 1100, color: 0xe0b878, size: 0.4, vy: -1, vx: 22 },
+      ash:     { n: 600, color: 0xff9a5a, size: 0.4, vy: -2.5, drift: 1, glow: true },
+      bubbles: { n: 500, color: 0xa8f4ff, size: 0.5, vy: 3 },
+      motes:   { n: 500, color: th.mote || 0xffffff, size: 0.45, vy: 0.6, drift: 1.5, glow: true },
+      embers:  { n: 600, color: 0xffc04a, size: 0.45, vy: 4, drift: 1, glow: true },
+      dark:    { n: 300, color: 0x9ae8ff, size: 0.35, vy: 0.4, drift: 0.6, glow: true },
+    }[atmo];
+    if (AT) {
+      const n = GFX.fancy ? AT.n : Math.floor(AT.n * 0.6), pos = new Float32Array(n * 3);
       for (let k = 0; k < n; k++) { pos[k * 3] = rand(-60, 60); pos[k * 3 + 1] = rand(0, 50); pos[k * 3 + 2] = rand(-60, 60); }
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-      this.snow = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.5 }));
+      const col = AT.glow && GFX.fancy ? glowColor(AT.color, 1.4) : new THREE.Color(AT.color);
+      this.snow = new THREE.Points(geo, new THREE.PointsMaterial({ color: col, size: AT.size }));
+      this.snowFx = AT;
       sc.add(this.snow);
     }
 
@@ -522,6 +551,7 @@ export class Battle {
     m.frozen = Math.max(0, m.frozen - dt);
     m.slow = Math.max(0, m.slow - dt);
     m.cloak = Math.max(0, m.cloak - dt);
+    m.guard = Math.max(0, (m.guard || 0) - dt);
     m.trail = Math.max(0, m.trail - dt);
     m.cooldown -= dt;
     if (m.burn > 0) { m.burn -= dt; this.hurt(m, m.burnDps * dt, null, true); if (Math.random() < dt * 10) this.particles.spawn(m.pos.x + rand(-1, 1), m.alt + rand(1, m.height), m.pos.z + rand(-1, 1), 0, 4, 0, 0.4, 0.5, 0xff7a1a, -3); }
@@ -547,6 +577,7 @@ export class Battle {
     let dir = m.frozen > 0 ? null : m.moveDir;
     let speed = m.stats.speed * (m.isBoss ? 0.75 : 1);
     if (m.slow > 0) speed *= 0.5;
+    if (!m.stats.hover && !m.titan && this.groundAt(m.pos.x, m.pos.z) === 4) speed *= 0.55;   // sinking sand and mud
     if (m.trail > 0) speed *= 1.4;
     const ice = !m.stats.hover && this.groundAt(m.pos.x, m.pos.z) === 2;
     const acc = ice ? 1.8 : 10;
@@ -568,6 +599,11 @@ export class Battle {
       m.alt += (want - m.alt) * Math.min(1, dt * (want > m.alt ? 6 : 2));
     } else if (m.stats.hover) m.alt = 1.2 + Math.sin(this.time * 3 + m.phase) * 0.15;
 
+    // Toxic pools sting like lava, but a little gentler.
+    if (!m.stats.hover && this.groundAt(m.pos.x, m.pos.z) === 3) {
+      this.hurt(m, (m.titan ? 22 : 10) * dt, null, true);
+      if (Math.random() < dt * 8) this.particles.spawn(m.pos.x + rand(-1, 1) * m.radius, 0.5, m.pos.z + rand(-1, 1) * m.radius, 0, 4, 0, 0.5, 0.4, this.theme.poolColor || 0x7cff4a, -2);
+    }
     // Lava.
     if (!m.stats.hover && this.groundAt(m.pos.x, m.pos.z) === 1) {
       this.hurt(m, (m.titan ? 30 : 14) * dt, null, true);
@@ -785,7 +821,7 @@ export class Battle {
       if (n > 1) d.add(new THREE.Vector3(rand(-0.15, 0.15), rand(0, 0.2), rand(-0.15, 0.15))).normalize();
       this.addShot({
         owner: m, team: m.team, pos: from.clone(), vel: d.multiplyScalar(w.speed), dmg, splash: w.splash * (m.titan ? 1.5 : 1),
-        life: (w.range + 10) / w.speed, kind: w.kind, color: w.color, size, freeze: w.freeze, chain: w.chain, fire: w.fire,
+        life: (w.range + 10) / w.speed, kind: w.kind, color: w.color, size, freeze: w.freeze, chain: w.chain, fire: w.fire, burn: w.burn,
         home: w.home ? target : null, grav: 0,
       });
     }
@@ -892,7 +928,7 @@ export class Battle {
   }
 
   impact(s, hitMech) {
-    const w = { freeze: s.freeze, chain: s.chain, burn: 0 };
+    const w = { freeze: s.freeze, chain: s.chain, burn: s.burn };
     if (hitMech) this.hitMech(hitMech, s.dmg, s.owner, w);
     if (s.splash) {
       this.explode(s.pos.x, s.pos.y, s.pos.z, s.splash, s.dmg * 0.8, s.team, s.owner, hitMech, s.color);
@@ -950,6 +986,7 @@ export class Battle {
     if (o.team === 0) dmg *= (o.isPlayer ? 0.7 : 0.8) * (this.diff?.taken || 1);   // kinder to your own squad
     // The strike meter fills from your squad's hits, but not while a strike is landing.
     if (src && src.team === 0 && this.state === 'play' && this.time > (this.strikeQuiet || 0)) this.strikeCharge = Math.min(100, this.strikeCharge + dmg * (src.isPlayer ? 0.22 : 0.08) * (src.stats?.charge || 1));
+    if (o.guard > 0) dmg *= 0.45;
     o.shieldWait = 3;
     const s = Math.min(o.shield, dmg);
     o.shield -= s;
@@ -1024,8 +1061,72 @@ export class Battle {
       m.cloak = 5;
       for (const o of foes) if (o.ai.target === m) o.ai.target = null;
       this.hooks.sfx?.('cloak');
-    }
+    } else this.kindSkill(m, CLANS[clan], foes, power);
     if (m.team === 0) this.hooks.toast?.(CLANS[clan].skill + '!');
+  }
+
+  // Skills of the clans from the far sectors.
+  kindSkill(m, c, foes, power) {
+    const mine = m.team ? this.enemyDmg : 1;
+    const target = (m.ai?.target && m.ai.target.alive ? m.ai.target : null) || foes.filter(o => o.alive).sort((a, b) => a.pos.distanceTo(m.pos) - b.pos.distanceTo(m.pos))[0];
+    const slam = (r, dmg, burn) => {
+      this.ringFx(m.pos.x, m.pos.z, r, 0.6, c.color);
+      this.particles.burst(m.pos.x, 1, m.pos.z, 24, r * 0.8, c.color, 0.6, 0.8);
+      this.blocks.splash(m.pos.x, 3, m.pos.z, r * 0.5, 60);
+      this.shake(0.5, m.pos.x, m.pos.z);
+      for (const o of foes) if (o.alive && o.pos.distanceTo(m.pos) < r + o.radius && o.alt < 5) {
+        this.hurt(o, dmg * power * mine, m);
+        if (burn) { o.burn = 3; o.burnDps = Math.max(o.burnDps || 0, 7 * mine); }
+      }
+    };
+    if (c.kind === 'guard') {
+      for (const a of this.mechs) if (a.alive && a.team === m.team) {
+        a.guard = 6;
+        this.particles.burst(a.pos.x, a.alt + a.height * 0.5, a.pos.z, 12, 5, c.color, 0.5, 0.9, -3);
+      }
+      this.hooks.sfx?.('heal');
+    } else if (c.kind === 'missiles') {
+      if (target) for (let k = 0; k < 6; k++) setTimeoutLike(this, k * 0.12, () => {
+        if (!m.alive) return;
+        const from = this.centre(m, V()).setY(m.alt + m.height);
+        this.addShot({ owner: m, team: m.team, pos: from, vel: new THREE.Vector3(rand(-8, 8), 22, rand(-8, 8)), dmg: 10 * power * mine, splash: 3,
+          life: 4, kind: 'rocket', color: c.color, size: m.titan ? 2 : 1, home: target, grav: 0 });
+      });
+      this.hooks.sfx?.('rocket');
+    } else if (c.kind === 'quake') {
+      slam(18, 30);
+      this.hooks.sfx?.('boom');
+    } else if (c.kind === 'flare') {
+      this.flashFx(m.pos.x, m.alt + m.height * 0.5, m.pos.z, 8, c.color);
+      slam(16, 22, true);
+      this.hooks.sfx?.('laser');
+    } else if (c.kind === 'warp' && target) {
+      this.particles.burst(m.pos.x, m.alt + 2, m.pos.z, 20, 8, c.color, 0.6, 0.6);
+      const a = Math.random() * Math.PI * 2, d = 9 + target.radius + m.radius;
+      const nx = THREE.MathUtils.clamp(target.pos.x + Math.cos(a) * d, -BOUND, BOUND), nz = THREE.MathUtils.clamp(target.pos.z + Math.sin(a) * d, -BOUND, BOUND);
+      if (!this.blocks.solidAt(nx, 1, nz)) { m.pos.x = nx; m.pos.z = nz; }
+      this.particles.burst(m.pos.x, m.alt + 2, m.pos.z, 20, 8, c.color, 0.6, 0.6);
+      slam(9, 20);
+      this.hooks.sfx?.('cloak');
+    } else if (c.kind === 'gravity') {
+      this.ringFx(m.pos.x, m.pos.z, 30, 0.8, c.color);
+      for (const o of foes) {
+        const d = o.pos.distanceTo(m.pos);
+        if (!o.alive || d > 30 + o.radius || o.isBoss) continue;
+        const pull = Math.max(0, d - m.radius - o.radius - 4) * 0.45;
+        const dir = tmp1.copy(m.pos).sub(o.pos).setY(0).normalize();
+        this.moveMech(o, dir.x * pull, dir.z * pull);
+        o.slow = Math.max(o.slow, 3);
+        this.particles.burst(o.pos.x, o.alt + 2, o.pos.z, 8, 4, c.color, 0.5, 0.6);
+      }
+      this.hooks.sfx?.('freeze');
+    } else if (c.kind === 'firestorm' && target) {
+      for (let k = 0; k < 6; k++) {
+        const a = k / 6 * Math.PI * 2, r = k ? 7 : 0;
+        this.addPatch(target.pos.x + Math.cos(a) * r, target.pos.z + Math.sin(a) * r, 3.6, 5, 14 * (m.team ? 1 : 1.5), m.team);
+      }
+      this.hooks.sfx?.('flame');
+    }
   }
 
   enemySkills(dt) {
@@ -1046,16 +1147,51 @@ export class Battle {
     this.strikeCharge = 0;
     this.strikeQuiet = this.time + 4.5;
     this.tally.strikes++;
-    const kind = this.save.strike === 'rain' && this.save.strikes.rain ? 'rain' : 'laser';
+    const kind = STRIKES[this.save.strike] && this.save.strikes[this.save.strike] ? this.save.strike : 'laser';
     const at = this.aimPoint.clone(); at.y = 0;
     this.hooks.toast?.(`${STRIKES[kind].name} incoming!`);
     this.hooks.sfx?.('alarm');
-    this.warnings.push({ x: at.x, z: at.z, r: kind === 'laser' ? 9 : 14, t: 0, delay: 1.2, kind,
-      mesh: this.ringFx(at.x, at.z, kind === 'laser' ? 9 : 14, 1.2, 0xff3b30, true) });
+    const r = { laser: 9, rain: 14, emp: 30, hammer: 18, sweep: 9 }[kind] || 9;
+    const yaw = this.camYaw;
+    this.warnings.push({ x: at.x, z: at.z, r, t: 0, delay: 1.2, kind, yaw,
+      mesh: this.ringFx(at.x, at.z, r, 1.2, kind === 'emp' ? 0x5fe1ff : 0xff3b30, true) });
     return true;
   }
 
   runStrike(w) {
+    if (w.kind === 'sweep') {
+      // Five lasers march away from you, one after another.
+      const f = forward(w.yaw ?? this.camYaw, V());
+      for (let k = 0; k < 5; k++) setTimeoutLike(this, k * 0.45, () => this.runStrike({ ...w, kind: 'laser', x: w.x + f.x * k * 11, z: w.z + f.z * k * 11, short: true }));
+      return;
+    }
+    if (w.kind === 'emp') {
+      this.ringFx(w.x, w.z, w.r, 0.8, 0x5fe1ff);
+      this.flash.position.set(w.x, 20, w.z); this.flash.intensity = 35;
+      for (const o of this.mechs) if (o.alive && o.team === 1 && Math.hypot(o.pos.x - w.x, o.pos.z - w.z) < w.r + o.radius) {
+        o.frozen = o.isBoss ? 2 : 4;
+        this.hurt(o, o.isBoss ? 40 : 30, this.player);
+        this.lightningFx(new THREE.Vector3(w.x, 30, w.z), this.centre(o, V()), 0x9ff0ff, 0.25);
+      }
+      this.hooks.sfx?.('zap');
+      return;
+    }
+    if (w.kind === 'hammer') {
+      const block = new THREE.Mesh(new THREE.BoxGeometry(10, 16, 10), solid(0x8a94a8, { metalness: 0.6, roughness: 0.4 }));
+      const from = new THREE.Vector3(w.x, 160, w.z);
+      this.scene.add(block);
+      this.fx.push({ t: 0, life: 0.7, update: (f) => { block.position.lerpVectors(from, new THREE.Vector3(w.x, 8, w.z), Math.min(1, (f.t / 0.7) ** 2)); },
+        end: () => {
+          this.explode(w.x, 2, w.z, w.r, 0, 0, this.player, null, 0xffd080);
+          this.blocks.splash(w.x, 6, w.z, w.r, 400);
+          this.blocks.splash(w.x, 20, w.z, w.r, 400);
+          for (const o of this.mechs) if (o.alive && o.team === 1 && Math.hypot(o.pos.x - w.x, o.pos.z - w.z) < w.r + o.radius) this.hurt(o, o.isBoss ? 160 : 220, this.player);
+          this.shake(1, w.x, w.z);
+          this.fx.push({ t: 0, life: 1.2, update: (f2) => { block.position.y = 8 - f2.t * 12; }, end: () => { this.scene.remove(block); block.geometry.dispose(); block.material.dispose(); } });
+        } });
+      this.hooks.sfx?.('alarm');
+      return;
+    }
     if (w.kind === 'laser') {
       const mat = glowMat(0xff4040, 2.2, { transparent: true, opacity: 0.8 });
       const beam = new THREE.Mesh(this.beamGeo, mat);
@@ -1066,7 +1202,7 @@ export class Battle {
       core.position.copy(beam.position); core.scale.set(1.6, 300, 1.6);
       this.scene.add(core);
       let ticks = 0;
-      this.fx.push({ t: 0, life: 2.6, update: (f, dt) => {
+      this.fx.push({ t: 0, life: w.short ? 1.2 : 2.6, update: (f, dt) => {
         f.tick = (f.tick || 0) - dt;
         beam.scale.x = beam.scale.z = 4 + Math.sin(f.t * 40) * 0.6;
         if (f.tick <= 0) {
@@ -1095,23 +1231,31 @@ export class Battle {
   updateHazards(dt) {
     if (this.lavaMat) { this.lavaMat.color.setHSL(0.05 + Math.sin(this.time * 2) * 0.015, 1, 0.5 + Math.sin(this.time * 3) * 0.06); if (GFX.fancy) this.lavaMat.color.multiplyScalar(1.5); }
     if (this.snow) {
-      const pos = this.snow.geometry.attributes.position;
+      const pos = this.snow.geometry.attributes.position, A = this.snowFx;
+      const t = this.time;
       for (let k = 0; k < pos.count; k++) {
-        let y = pos.getY(k) - dt * 6;
-        if (y < 0) y += 50;
+        let y = pos.getY(k) + dt * A.vy;
+        if (y < 0) y += 50; else if (y > 50) y -= 50;
         pos.setY(k, y);
+        if (A.vx || A.drift) {
+          let x = pos.getX(k) + dt * ((A.vx || 0) + (A.drift ? Math.sin(t + k) * A.drift : 0));
+          if (x > 60) x -= 120; else if (x < -60) x += 120;
+          pos.setX(k, x);
+        }
       }
       pos.needsUpdate = true;
       this.snow.position.set(this.player.pos.x, 0, this.player.pos.z);
     }
+    if (this.acidMat && GFX.fancy) this.acidMat.color.copy(glowColor(this.theme.poolColor || 0x7cff4a, 1.15 + Math.sin(this.time * 2.5) * 0.15));
     this.flash.intensity = Math.max(0, this.flash.intensity - dt * 40);
-    if (this.theme.hazard === 'storm' && this.state === 'play') {
+    const SK = this.strikeKind && HAZARD_STRIKES[this.strikeKind];
+    if (SK && this.state === 'play') {
       this.stormTimer -= dt;
       if (this.stormTimer <= 0) {
-        this.stormTimer = rand(2, 3.5);
+        this.stormTimer = rand(SK.every[0], SK.every[1]);
         const near = Math.random() < 0.6 ? this.player.pos : new THREE.Vector3(rand(-70, 70), 0, rand(-70, 70));
         const x = THREE.MathUtils.clamp(near.x + rand(-30, 30), -BOUND, BOUND), z = THREE.MathUtils.clamp(near.z + rand(-30, 30), -BOUND, BOUND);
-        this.warnings.push({ x, z, r: 6, t: 0, delay: 1.6, kind: 'bolt', mesh: this.ringFx(x, z, 6, 1.6, 0xffe066, true) });
+        this.warnings.push({ x, z, r: SK.r, t: 0, delay: 1.6, kind: this.strikeKind, hazard: true, mesh: this.ringFx(x, z, SK.r, 1.6, SK.color, true) });
       }
     }
     // Warning rings count down to strikes.
@@ -1119,18 +1263,71 @@ export class Battle {
       w.t += dt;
       if (w.t >= w.delay && !w.done) {
         w.done = true;
-        if (w.kind === 'bolt') {
-          const top = new THREE.Vector3(w.x + rand(-8, 8), 90, w.z + rand(-8, 8));
-          this.lightningFx(top, new THREE.Vector3(w.x, 0, w.z), 0xfff7c0, 0.5);
-          this.flash.position.set(w.x, 30, w.z); this.flash.intensity = 30;
-          this.explode(w.x, 1, w.z, w.r, 0, -1, null, null, 0xfff27a);
-          this.blocks.splash(w.x, 16, w.z, w.r * 0.6, 40);
-          for (const o of this.mechs) if (o.alive && Math.hypot(o.pos.x - w.x, o.pos.z - w.z) < w.r + o.radius) this.hurt(o, o.team ? 40 : 30, null);
-          this.hooks.sfx?.('thunder');
-        } else this.runStrike(w);
+        if (w.hazard) this.hazardStrike(w);
+        else this.runStrike(w);
       }
     }
     this.warnings = this.warnings.filter(w => !w.done);
+  }
+
+  // A world's own danger lands where its warning ring was.
+  hazardStrike(w) {
+    const hit = (dmgEnemy, dmgSquad, extra) => {
+      for (const o of this.mechs) if (o.alive && Math.hypot(o.pos.x - w.x, o.pos.z - w.z) < w.r + o.radius && !(w.kind !== 'bolt' && w.kind !== 'meteor' && o.alt > 4)) {
+        this.hurt(o, o.team ? dmgEnemy : dmgSquad, null);
+        extra?.(o);
+      }
+    };
+    if (w.kind === 'bolt') {
+      const top = new THREE.Vector3(w.x + rand(-8, 8), 90, w.z + rand(-8, 8));
+      this.lightningFx(top, new THREE.Vector3(w.x, 0, w.z), 0xfff7c0, 0.5);
+      this.flash.position.set(w.x, 30, w.z); this.flash.intensity = 30;
+      this.explode(w.x, 1, w.z, w.r, 0, -1, null, null, 0xfff27a);
+      this.blocks.splash(w.x, 16, w.z, w.r * 0.6, 40);
+      hit(40, 30);
+      this.hooks.sfx?.('thunder');
+    } else if (w.kind === 'meteor') {
+      const rock = new THREE.Mesh(this.sphereGeo, solid(0x4a3a34));
+      rock.scale.setScalar(2.2);
+      const from = new THREE.Vector3(w.x + 40, 120, w.z - 30);
+      this.scene.add(rock);
+      this.fx.push({ t: 0, life: 0.5, update: (f) => {
+        rock.position.lerpVectors(from, new THREE.Vector3(w.x, 1, w.z), Math.min(1, f.t / 0.5));
+        this.particles.spawn(rock.position.x, rock.position.y, rock.position.z, 0, 0, 0, 0.5, 1.4, 0xff8a3a, 0);
+      }, end: () => {
+        this.scene.remove(rock); rock.material.dispose();
+        this.explode(w.x, 1, w.z, w.r, 0, -1, null, null, 0xff8a3a);
+        this.blocks.splash(w.x, 6, w.z, w.r * 0.8, 80);
+        hit(45, 30);
+        this.addPatch(w.x, w.z, w.r * 0.6, 3, 10, -1);
+      } });
+      this.hooks.sfx?.('rocket');
+    } else if (w.kind === 'geyser') {
+      for (let k = 0; k < 40; k++) this.particles.spawn(w.x + rand(-2, 2), rand(0, 3), w.z + rand(-2, 2), rand(-2, 2), rand(18, 34), rand(-2, 2), 1.2, rand(1, 2), 0xe8fbff, -6);
+      hit(30, 22, (o) => { o.slow = Math.max(o.slow, 2); });
+      this.hooks.sfx?.('flame');
+    } else if (w.kind === 'shard') {
+      const mat = glowMat(this.theme.mote || 0xff9af0, 1.5);
+      const spikes = [];
+      for (let k = 0; k < 5; k++) {
+        const s = new THREE.Mesh(new THREE.ConeGeometry(rand(0.8, 1.4), rand(6, 11), 5), mat);
+        s.position.set(w.x + rand(-w.r, w.r) * 0.6, -6, w.z + rand(-w.r, w.r) * 0.6);
+        s.rotation.set(rand(-0.3, 0.3), rand(0, 3), rand(-0.3, 0.3));
+        this.scene.add(s); spikes.push(s);
+      }
+      this.fx.push({ t: 0, life: 2.4, update: (f) => {
+        const up = f.t < 0.2 ? f.t / 0.2 : f.t > 1.9 ? Math.max(0, 1 - (f.t - 1.9) / 0.5) : 1;
+        for (const s of spikes) s.position.y = -6 + up * 8;
+      }, end: () => { for (const s of spikes) { this.scene.remove(s); s.geometry.dispose(); } mat.dispose(); } });
+      hit(35, 26);
+      this.hooks.sfx?.('crunch');
+    } else if (w.kind === 'flare') {
+      this.flash.position.set(w.x, 20, w.z); this.flash.intensity = 40;
+      this.flashFx(w.x, 2, w.z, w.r, 0xffd040);
+      this.ringFx(w.x, w.z, w.r, 0.6, 0xffb020);
+      hit(32, 24, (o) => { o.burn = 3; o.burnDps = Math.max(o.burnDps || 0, o.team ? 8 : 6); });
+      this.hooks.sfx?.('laser');
+    }
   }
 
   addPatch(x, z, r, life, dps, team) {
@@ -1392,7 +1589,7 @@ export class Battle {
       const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
       for (const m of ms) { m.map?.dispose?.(); m.dispose?.(); }
     });
-    winTex = null;
+    winTexs.clear();
   }
 }
 

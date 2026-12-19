@@ -187,6 +187,32 @@ button.ghost{border-color:#3a4a70}
 .toolset button.mpick,.toolset button.wpick{display:inline-flex;align-items:center;gap:8px;padding:4px 10px 4px 4px}
 .mpick .pic,.wpick .pic{width:38px;height:38px}
 .tag.t{border-color:#ff7a1a;color:#ffb070}
+
+/* Galaxy map */
+#galaxy{background:#04060e}
+.gmap{position:absolute;inset:0;overflow:auto;-webkit-overflow-scrolling:touch;touch-action:pan-x pan-y;scrollbar-width:none;cursor:grab}
+.gmap::-webkit-scrollbar{display:none}
+.gspace{position:relative}
+.gspace>svg{position:absolute;inset:0;width:100%;height:100%}
+#galaxy>.topbar{position:relative;z-index:3}
+#galaxy>.gbar{position:relative;z-index:3;margin-top:8px}
+.gp{position:absolute;transform:translate(-50%,-50%);background:none;border:0;padding:0;min-height:0;display:flex;flex-direction:column;align-items:center;gap:6px;clip-path:none;box-shadow:none;cursor:pointer;color:#fff}
+.gp .orb{width:var(--s,64px);aspect-ratio:1;border-radius:50%;box-shadow:inset -10px -8px 0 rgba(0,0,0,.4),0 0 26px var(--glow,#fff3);position:relative}
+.gp .orb.ring::after{content:"";position:absolute;left:-30%;right:-30%;top:42%;height:16%;border-radius:50%;border:3px solid var(--glow);opacity:.7;transform:rotate(-14deg)}
+.gp .nm{font:15px "Russo One",sans-serif;text-shadow:0 2px 6px #000;white-space:nowrap;letter-spacing:.02em}
+.gp .st{font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;background:#000a;white-space:nowrap}
+.gp.off .orb{filter:grayscale(1) brightness(.4)}.gp.off .nm{opacity:.55}
+.gp.sel .orb{outline:3px solid #5fe1ff;outline-offset:6px}
+.gp.here .orb::before{content:"";position:absolute;inset:-14px;border-radius:50%;border:2px solid #5fe1ff;animation:gpulse 1.8s ease-out infinite}
+@keyframes gpulse{from{transform:scale(.8);opacity:1}to{transform:scale(1.5);opacity:0}}
+.gsec{position:absolute;transform:translate(-50%,-50%);font:clamp(18px,2.4vw,28px) "Russo One",sans-serif;letter-spacing:.12em;text-transform:uppercase;opacity:.85;text-shadow:0 0 18px currentColor;pointer-events:none;white-space:nowrap;text-align:center}
+.gsec small{display:block;font:600 13px "Chakra Petch",sans-serif;letter-spacing:.04em;text-transform:none;opacity:.8;color:#dfe6f5;text-shadow:0 1px 4px #000}
+.ginfo{position:absolute;z-index:4;left:calc(16px + var(--sal));bottom:calc(14px + var(--sab));width:min(400px,calc(100% - 32px));background:linear-gradient(180deg,rgba(14,20,36,.94),rgba(8,12,24,.94));border:2px solid #2c3a5c;border-radius:4px;padding:14px;box-shadow:0 10px 40px rgba(0,0,0,.5)}
+.ginfo h2{font-size:22px;margin:0 0 2px}.ginfo p{margin:6px 0;font-size:14px;color:var(--dim)}
+.ginfo .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.ginfo .clanrow{display:flex;gap:8px;align-items:center;font-size:14px}
+.ginfo .clanrow i{width:12px;height:12px;border-radius:50%;display:inline-block}
+@media (max-aspect-ratio:1/1){.ginfo{left:calc(10px + var(--sal));right:calc(10px + var(--sar));width:auto}}
 </style>
 <script type="importmap">
 { "imports": {

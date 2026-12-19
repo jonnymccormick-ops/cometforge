@@ -16,27 +16,108 @@ export const CLANS = {
     desc: 'Run faster and leave burning ground behind you.' },
   shadevale: { name: 'Shadevale', color: 0xb48cff, css: '#b48cff', skill: 'Cloak', cooldown: 18,
     desc: 'Turn almost invisible so enemies lose track of you.' },
+  // Clans from the far sectors. They fight you; you can't join them.
+  bramblekin: { name: 'Bramblekin', color: 0x9be34a, css: '#9be34a', skill: 'Thorn Wall', kind: 'guard', enemy: true,
+    desc: 'Grows thorny armour on their whole squad, so hits do less.' },
+  rustmaw: { name: 'Rustmaw', color: 0xc8823a, css: '#c8823a', skill: 'Scrap Missiles', kind: 'missiles', enemy: true,
+    desc: 'Scrapyard pirates who fire swarms of homing missiles.' },
+  tidecaller: { name: 'Tidecaller', color: 0x2fb7c8, css: '#2fb7c8', skill: 'Tidal Slam', kind: 'quake', enemy: true,
+    desc: 'Slam the ground and send out a crushing wave.' },
+  prismara: { name: 'Prismara', color: 0xff7ae0, css: '#ff7ae0', skill: 'Prism Warp', kind: 'warp', enemy: true,
+    desc: 'Crystal pilots who teleport right next to you.' },
+  gravlock: { name: 'Gravlock', color: 0x8a7dff, css: '#8a7dff', skill: 'Gravity Well', kind: 'gravity', enemy: true,
+    desc: 'Pull enemies in close and pin them down.' },
+  scorchwing: { name: 'Scorchwing', color: 0xff4422, css: '#ff4422', skill: 'Firestorm', kind: 'firestorm', enemy: true,
+    desc: 'Rain fire on the ground around their target.' },
+  nullwarden: { name: 'Nullwarden', color: 0xbfeaff, css: '#bfeaff', skill: 'Null Shield', kind: 'guard', enemy: true,
+    desc: 'Ghostly guardians whose shields soak up most of the damage.' },
+  solaris: { name: 'Solaris', color: 0xffb020, css: '#ffb020', skill: 'Solar Flare', kind: 'flare', enemy: true,
+    desc: 'Sun worshippers who burst with burning light.' },
+  voidborn: { name: 'Voidborn', color: 0x7b5dff, css: '#7b5dff', skill: 'Void Rift', kind: 'warp', enemy: true,
+    desc: 'Step through rifts in space to strike from anywhere.' },
 };
+
+// ---------- Sectors of space ----------
+// Each sector is a group of worlds on the galaxy map. x and y place the
+// sector's centre on the map (0 to 100 across, 0 to 100 down).
+export const SECTORS = [
+  { id: 'home', name: 'Cinder Reach', color: '#ff7a3a', x: 20, y: 72,
+    blurb: 'Where every pilot starts. Three rival clans, three wild worlds.' },
+  { id: 'verdant', name: 'Verdant Rift', color: '#5ee08a', x: 48, y: 30,
+    blurb: 'Jungles, deserts and deep oceans. New weapons wait here.' },
+  { id: 'crimson', name: 'Crimson Expanse', color: '#ff4d6d', x: 78, y: 70,
+    blurb: 'Crystal worlds, meteor storms and fire. Bring your best mechs.' },
+  { id: 'void', name: 'The Void Frontier', color: '#a78bfa', x: 86, y: 18,
+    blurb: 'The edge of the galaxy. Only the toughest squads come back.' },
+];
 
 // ---------- Worlds on the galaxy map ----------
 export const WORLDS = [
-  { id: 'ember', name: 'Ember Reach', clan: 'emberfang', hazard: 'lava',
+  // ----- Cinder Reach -----
+  { id: 'ember', name: 'Ember Reach', clan: 'emberfang', hazard: 'lava', pools: 'lava', sector: 0, x: 10, y: 80,
     blurb: 'A volcano world. Rivers of lava burn anything that walks in them.',
-    sky: 0x3a1a14, fog: 0x5a2a1c, ground: 0x4a3a33, block: [0x6b5a52, 0x7d6a5e, 0x5c4b45], planet: '#ff7a3a',
-    boss: { name: 'Magmaw', hp: 2600, color: 0xff5a1f } },
-  { id: 'frost', name: 'Frostwake Hollow', clan: 'frostwake', hazard: 'ice',
+    sky: 0x3a1a14, fog: 0x5a2a1c, ground: 0x4a3a33, block: [0x6b5a52, 0x7d6a5e, 0x5c4b45], planet: '#ff7a3a', atmo: 'ash',
+    boss: { name: 'Magmaw', hp: 2600, color: 0xff5a1f, weapon: 'rocket' } },
+  { id: 'frost', name: 'Frostwake Hollow', clan: 'frostwake', hazard: 'ice', pools: 'ice', sector: 0, x: 22, y: 64,
     blurb: 'A frozen moon. Ice is slippery, and snowstorms make it hard to see.',
-    sky: 0x9fc4dc, fog: 0xcfe4f2, ground: 0xdfe9f0, block: [0x8aa2b4, 0x9db3c4, 0x7890a3], planet: '#9fdcff',
-    boss: { name: 'Rimeclaw', hp: 3400, color: 0x7fe0ff } },
-  { id: 'volt', name: 'Voltspire', clan: 'voltkin', hazard: 'storm',
+    sky: 0x9fc4dc, fog: 0xcfe4f2, ground: 0xdfe9f0, block: [0x8aa2b4, 0x9db3c4, 0x7890a3], planet: '#9fdcff', atmo: 'snow', fogNear: 50, fogFar: 210, tall: 4,
+    boss: { name: 'Rimeclaw', hp: 3400, color: 0x7fe0ff, weapon: 'frost' } },
+  { id: 'volt', name: 'Voltspire', clan: 'voltkin', hazard: 'storm', strikes: 'bolt', sector: 0, x: 30, y: 82,
     blurb: 'A storm planet. Lightning strikes the ground, so watch for the warning rings.',
-    sky: 0x1c2233, fog: 0x2b3350, ground: 0x3d4256, block: [0x5a6078, 0x6a7090, 0x4e5468], planet: '#ffe066',
-    boss: { name: 'Thunderjaw', hp: 4300, color: 0xffd23f } },
+    sky: 0x1c2233, fog: 0x2b3350, ground: 0x3d4256, block: [0x5a6078, 0x6a7090, 0x4e5468], planet: '#ffe066', win: '#fff27a',
+    boss: { name: 'Thunderjaw', hp: 4300, color: 0xffd23f, weapon: 'shock' } },
+  // ----- Verdant Rift -----
+  { id: 'moss', name: 'Mossgarde', clan: 'bramblekin', pools: 'acid', atmo: 'spores', sector: 1, x: 38, y: 40,
+    blurb: 'A jungle world. Glowing toxic swamps sting anything that wades in.',
+    sky: 0x1c3426, fog: 0x2c5236, ground: 0x34502e, block: [0x5d7a46, 0x6f8f50, 0x4a6438], planet: '#6ee36e', win: '#c8ff8a', poolColor: 0x7cff4a, fogFar: 240,
+    boss: { name: 'Vinemaw', hp: 4800, color: 0x9be34a, weapon: 'needler' } },
+  { id: 'dune', name: 'Dunescar', clan: 'rustmaw', pools: 'mud', atmo: 'sand', sector: 1, x: 52, y: 22,
+    blurb: 'A desert of scrap. Sinking sand slows you down, and sandstorms hide the enemy.',
+    sky: 0xc89a5a, fog: 0xd8b07a, ground: 0xc9a46a, block: [0x9a7a54, 0xa88a60, 0x87694a], planet: '#e8b060', win: '#ffb04a', poolColor: 0x8a6a40, fogNear: 40, fogFar: 190, tall: 3,
+    boss: { name: 'Scrapjaw', hp: 5400, color: 0xc8823a, weapon: 'swarm' } },
+  { id: 'abyss', name: 'Abyssia', clan: 'tidecaller', strikes: 'geyser', atmo: 'bubbles', sector: 1, x: 60, y: 40,
+    blurb: 'An ocean world on the sea floor. Boiling geysers burst out of the ground.',
+    sky: 0x0d3048, fog: 0x15506e, ground: 0x2a4a5a, block: [0x3a6a80, 0x4a7a90, 0x2f5a6e], planet: '#3fd0e0', win: '#7ff0ff', fogFar: 230,
+    boss: { name: 'Leviathrax', hp: 6000, color: 0x2fb7c8, weapon: 'harpoon' } },
+  // ----- Crimson Expanse -----
+  { id: 'crystal', name: 'Crystallis', clan: 'prismara', strikes: 'shard', atmo: 'motes', sector: 2, x: 68, y: 60,
+    blurb: 'A world of giant crystals. Sharp spikes burst up through the ground.',
+    sky: 0x2a1838, fog: 0x4a2a5a, ground: 0x5a4a6a, block: [0xb08ad0, 0xc8a0e8, 0x9a78b8], planet: '#ff8ae0', win: '#ff9af0', mote: 0xff9af0, tall: 6,
+    boss: { name: 'Prismatrix', hp: 6800, color: 0xff7ae0, weapon: 'scatter' } },
+  { id: 'grav', name: 'Gravara', clan: 'gravlock', pools: 'mud', strikes: 'meteor', sector: 2, x: 82, y: 56,
+    blurb: 'A heavy world in a meteor belt. Rocks fall from the sky and the ground drags at your feet.',
+    sky: 0x241c30, fog: 0x3a2e4a, ground: 0x4a4250, block: [0x6a6080, 0x7a7090, 0x5a5070], planet: '#8a7dff', win: '#b0a8ff', poolColor: 0x2a2236,
+    boss: { name: 'Singularis', hp: 7400, color: 0x8a7dff, weapon: 'gravbomb' } },
+  { id: 'scorch', name: 'Scorchfall', clan: 'scorchwing', pools: 'lava', strikes: 'meteor', atmo: 'ash', sector: 2, x: 88, y: 78,
+    blurb: 'A burning world. Lava everywhere and flaming meteors from above.',
+    sky: 0x3a0f14, fog: 0x5a1a1c, ground: 0x3a2a2a, block: [0x5a3a3a, 0x6a4444, 0x4a3030], planet: '#ff4d4d', win: '#ff6a4a',
+    boss: { name: 'Infernox', hp: 8000, color: 0xff4422, weapon: 'meteor' } },
+  // ----- The Void Frontier -----
+  { id: 'null', name: 'Nullhaven', clan: 'nullwarden', pools: 'ice', atmo: 'dark', sector: 3, x: 76, y: 26,
+    blurb: 'A frozen world in endless night. Stay close to your squad in the dark.',
+    sky: 0x070a14, fog: 0x0c1424, ground: 0x2a3040, block: [0x3a4458, 0x4a5468, 0x2e3648], planet: '#d0f0ff', win: '#9ae8ff', fogNear: 30, fogFar: 150,
+    boss: { name: 'Hollowking', hp: 8800, color: 0xbfeaff, weapon: 'blizzard' } },
+  { id: 'sol', name: 'Solara Prime', clan: 'solaris', strikes: 'flare', atmo: 'embers', sector: 3, x: 90, y: 12,
+    blurb: 'A world right next to its sun. Solar flares scorch the ground.',
+    sky: 0xe89a40, fog: 0xffc070, ground: 0x8a6a40, block: [0xc0a070, 0xd0b080, 0xa88a5a], planet: '#ffd040', win: '#fff0a0',
+    boss: { name: 'Helion', hp: 9600, color: 0xffb020, weapon: 'nova' } },
+  { id: 'rift', name: 'The Rift Core', clan: 'voidborn', pools: 'acid', strikes: 'shard', atmo: 'motes', sector: 3, x: 94, y: 34,
+    blurb: 'The heart of the galaxy, where space is torn open. The final battle.',
+    sky: 0x12062a, fog: 0x24104a, ground: 0x1e1630, block: [0x3a2a6a, 0x4a3a80, 0x2e2050], planet: '#7b5dff', win: '#c08aff', poolColor: 0x9a5dff, mote: 0xc08aff, tall: 6,
+    boss: { name: 'Nyxathor', hp: 11000, color: 0x7b5dff, weapon: 'voidrocket' } },
 ];
+export const worldIndex = (id) => WORLDS.findIndex(w => w.id === id);
+// How tough a world is. The first three keep their old numbers.
+export function worldTier(i) {
+  const w = WORLDS[i];
+  if (!w || w.sector === 0) return i;
+  const p = i - WORLDS.findIndex(x => x.sector === w.sector);
+  return 2 + w.sector * 0.6 + p * 0.3;
+}
 
 // Theme list for the map maker (worlds plus a plain moon with no hazard).
 export const THEMES = {
-  ember: WORLDS[0], frost: WORLDS[1], volt: WORLDS[2],
+  ...Object.fromEntries(WORLDS.map(w => [w.id, w])),
   moon: { id: 'moon', name: 'Grey Moon', hazard: 'none', sky: 0x202630, fog: 0x30384a, ground: 0x80848c,
     block: [0x8d8f99, 0x9fa1ab, 0x777a85], planet: '#c8ccd6', clan: 'shadevale' },
 };
@@ -89,8 +170,28 @@ export const WEAPONS = {
     desc: 'Hot steam that burns and slows.' },
   thunder:  { name: 'Thunder Mortar',   kind: 'lob',    dmg: 52, rate: 1.7,  speed: 0,  range: 90,  splash: 7, color: 0xfff27a, fused: true, chain: 3,
     desc: 'Shells that land with a lightning burst.' },
+  // Weapons found in the far sectors. sector says where they unlock.
+  needler:   { name: 'Thorn Needler',  kind: 'bolt',   dmg: 6,  rate: 0.1,  speed: 110, range: 65, splash: 0, color: 0x9be34a, cost: 700, burn: 1, sector: 1,
+    desc: 'Super fast thorns that keep stinging.' },
+  harpoon:   { name: 'Tide Harpoon',   kind: 'beam',   dmg: 55, rate: 1.5,  speed: 0,  range: 110, splash: 0, color: 0x3fd0e0, cost: 900, freeze: 1, sector: 1,
+    desc: 'A heavy beam that slows its target.' },
+  scatter:   { name: 'Prism Scatter',  kind: 'bolt',   dmg: 10, rate: 0.55, speed: 90, range: 55, splash: 0, color: 0xff8ae0, cost: 1200, multi: 5, sector: 2,
+    desc: 'Five crystal bolts at once. Deadly up close.' },
+  gravbomb:  { name: 'Gravity Bomb',   kind: 'lob',    dmg: 70, rate: 2.1,  speed: 0,  range: 95, splash: 9, color: 0x8a7dff, cost: 1500, freeze: 1, sector: 2,
+    desc: 'A heavy shell that slows everything it hits.' },
+  nova:      { name: 'Nova Lance',     kind: 'beam',   dmg: 70, rate: 1.4,  speed: 0,  range: 130, splash: 0, color: 0xffd040, cost: 2200, chain: 2, burn: 1, sector: 3,
+    desc: 'A blazing sun beam that sets targets on fire and jumps to two more.' },
+  voidrocket:{ name: 'Void Swarm',     kind: 'rocket', dmg: 26, rate: 1.0,  speed: 50, range: 95, splash: 4, color: 0x9a6bff, cost: 2600, multi: 3, home: 1, sector: 3,
+    desc: 'Three homing void rockets.' },
+  // Fused from the new weapons.
+  venom:     { name: 'Venom Spitter',  kind: 'bolt',   dmg: 8,  rate: 0.09, speed: 110, range: 65, splash: 0, color: 0xc8ff3a, fused: true, burn: 1,
+    desc: 'Burning thorns, even faster.' },
+  maelstrom: { name: 'Maelstrom',      kind: 'beam',   dmg: 62, rate: 1.4,  speed: 0,  range: 115, splash: 0, color: 0x7ff0ff, fused: true, freeze: 1, chain: 3,
+    desc: 'A slowing beam that jumps to three more enemies.' },
+  supernova: { name: 'Supernova Shell', kind: 'lob',   dmg: 110, rate: 2.2, speed: 0,  range: 100, splash: 12, color: 0xffe080, fused: true, fire: 1, chain: 2,
+    desc: 'A miniature star. The biggest boom in the galaxy.' },
 };
-export const SHOP_WEAPONS = ['blaster', 'rocket', 'flamer', 'frost', 'shock', 'rail', 'mortar'];
+export const SHOP_WEAPONS = ['blaster', 'rocket', 'flamer', 'frost', 'shock', 'rail', 'mortar', 'needler', 'harpoon', 'scatter', 'gravbomb', 'nova', 'voidrocket'];
 
 // Fusion recipes: two weapons go in, one new weapon comes out.
 export const RECIPES = [
@@ -101,6 +202,9 @@ export const RECIPES = [
   { a: 'blaster', b: 'rocket', out: 'swarm' },
   { a: 'flamer',  b: 'frost',  out: 'steam' },
   { a: 'mortar',  b: 'shock',  out: 'thunder' },
+  { a: 'needler', b: 'flamer', out: 'venom' },
+  { a: 'harpoon', b: 'shock',  out: 'maelstrom' },
+  { a: 'nova',    b: 'mortar', out: 'supernova' },
 ];
 export const FUSE_COST = { credits: 350, salvage: 3 };
 export function findRecipe(a, b) {
@@ -204,6 +308,9 @@ export function mechStats(mech) {
 export const STRIKES = {
   laser: { name: 'Satellite Laser', desc: 'A giant laser from your Mothership burns a circle on the ground.', cost: 0, salvage: 0 },
   rain:  { name: 'Rocket Rain',     desc: 'Twenty rockets rain down around the target.', cost: 900, salvage: 5 },
+  emp:   { name: 'EMP Storm',       desc: 'Freezes every enemy in a huge circle and zaps them.', cost: 1800, salvage: 8, sector: 1 },
+  hammer:{ name: 'Orbital Hammer',  desc: 'One giant block of metal falls from orbit. Flattens everything.', cost: 2800, salvage: 12, sector: 2 },
+  sweep: { name: 'Solar Sweep',     desc: 'Five laser beams march forward from the target.', cost: 4000, salvage: 18, sector: 3 },
 };
 
 // ---------- Companion drone ----------
@@ -215,6 +322,8 @@ export const DRONE = {
 // ---------- Medals ----------
 export const MEDALS = [
   { id: 'first_win', name: 'First Victory',    desc: 'Win a battle.' },
+  { id: 'explorer',  name: 'Star Explorer',    desc: 'Reach a new sector of space.' },
+  { id: 'voyager',   name: 'Deep Space Voyager', desc: 'Reach The Void Frontier.' },
   { id: 'wrecker',   name: 'Wrecking Crew',    desc: 'Knock down 100 building blocks.' },
   { id: 'smasher',   name: 'City Smasher',     desc: 'Knock down 1,000 building blocks.' },
   { id: 'boss1',     name: 'Titan Toppler',    desc: 'Beat a Boss Titan.' },
@@ -248,11 +357,11 @@ export function newSave() {
     v: VERSION, pilot: 'Pilot', clan: null, credits: 400, salvage: 0, xp: 0, level: 1,
     mechs, squad: mechs.map(m => m.uid),
     armoury: { blaster: 1, rocket: 0, flamer: 0, rail: 0, frost: 0, shock: 0, mortar: 0 },
-    recipes: [], strikes: { laser: true, rain: false }, strike: 'laser',
+    recipes: [], strikes: { laser: true, rain: false, emp: false, hammer: false, sweep: false }, strike: 'laser',
     drone: { magnet: 0, zapper: 0 },
     parts: { legs: ['walker'], arms: ['single'], head: ['visor'], back: ['none'] },
     league: newLeague(0, 1),
-    progress: { ember: { battle: false, boss: false }, frost: { battle: false, boss: false }, volt: { battle: false, boss: false } },
+    progress: Object.fromEntries(WORLDS.map(w => [w.id, { battle: false, boss: false }])),
     medals: {}, stats: { blocks: 0, wins: 0, bosses: 0, salvage: 0, fused: 0, strikes: 0, customPlays: 0, battles: 0 },
     maps: [null, null, null], sound: true, difficulty: 'easy',
   };
@@ -275,6 +384,8 @@ export function fillSave(s) {
   for (const k of Object.keys(base.armoury)) if (s.armoury[k] === undefined) s.armoury[k] = 0;
   for (const k of Object.keys(base.stats)) if (s.stats[k] === undefined) s.stats[k] = 0;
   for (const k of Object.keys(base.parts)) if (!s.parts[k]) s.parts[k] = base.parts[k].slice();
+  for (const w of WORLDS) if (!s.progress[w.id]) s.progress[w.id] = { battle: false, boss: false };
+  for (const k of Object.keys(base.strikes)) if (s.strikes[k] === undefined) s.strikes[k] = false;
   for (const m of s.mechs) {
     m.up = Object.assign({ shield: 0, armour: 0, weapon: 0 }, m.up);
     m.parts = Object.assign({}, DEFAULT_PARTS, m.parts);
@@ -338,6 +449,12 @@ export function fixSquad(save) {
   return save;
 }
 
+// The furthest sector this save has reached.
+export function sectorReached(save) {
+  let s = 0;
+  WORLDS.forEach((w, i) => { if (worldUnlocked(save, i)) s = Math.max(s, w.sector); });
+  return s;
+}
 export function worldUnlocked(save, i) {
   if (i === 0) return true;
   return !!save.progress[WORLDS[i - 1].id].boss;
@@ -372,19 +489,19 @@ export function randomMap(world, seed, kind) {
       if (bj > GRID - 10) continue;          // keep the south (player) end clear
       if (r() < 0.28) continue;
       const w = 1 + Math.floor(r() * 3), d = 1 + Math.floor(r() * 3);
-      const tall = 2 + Math.floor(r() * (world.id === 'frost' ? 4 : 5));
+      const tall = 2 + Math.floor(r() * (world.tall || 5));
       for (let i = bi; i < Math.min(bi + w, GRID - 1); i++)
         for (let j = bj; j < Math.min(bj + d, GRID - 1); j++)
           m.h[idx(i, j)] = Math.max(1, tall - Math.floor(r() * 2));
     }
   }
   // Hazard pools.
-  const g = world.hazard === 'lava' ? 1 : world.hazard === 'ice' ? 2 : 0;
+  const g = { lava: 1, ice: 2, acid: 3, mud: 4 }[world.pools || (world.hazard === 'lava' || world.hazard === 'ice' ? world.hazard : '')] || 0;
   if (g) {
     const pools = 7 + Math.floor(r() * 4);
     for (let p = 0; p < pools; p++) {
       const ci = 3 + Math.floor(r() * (GRID - 6)), cj = 6 + Math.floor(r() * (GRID - 14));
-      const rad = 1.5 + r() * (g === 2 ? 3.5 : 2.5);
+      const rad = 1.5 + r() * (g === 2 || g === 4 ? 3.5 : 2.5);
       for (let i = 0; i < GRID; i++) for (let j = 0; j < GRID; j++) {
         if ((i - ci) ** 2 + (j - cj) ** 2 < rad * rad && m.h[idx(i, j)] === 0 && j < GRID - 6) m.g[idx(i, j)] = g;
       }
@@ -396,17 +513,22 @@ export function randomMap(world, seed, kind) {
 
 // Enemy squad for a mission. Grows a little with each world and each replay.
 export function missionEnemies(worldIndex, kind, replays) {
-  const tier = worldIndex + Math.min(replays, 4) * 0.5;
+  const w = WORLDS[worldIndex] || WORLDS[0];
+  const tier = worldTier(worldIndex) + Math.min(replays, 4) * 0.5;
   const pool = tier < 1 ? ['sprocket', 'sprocket', 'bulwark'] : tier < 2 ? ['sprocket', 'bulwark', 'ironhorn', 'hammerhead']
-    : ['swiftwing', 'ironhorn', 'hammerhead', 'bastion'];
-  const weapons = tier < 1 ? ['blaster', 'blaster', 'rocket'] : tier < 2 ? ['blaster', 'rocket', 'frost', 'flamer'] : ['rocket', 'shock', 'rail', 'mortar', 'blaster'];
-  const count = kind === 'boss' ? 3 + Math.floor(tier) : 4 + Math.floor(tier * 1.5);
+    : tier < 3 ? ['swiftwing', 'ironhorn', 'hammerhead', 'bastion'] : ['swiftwing', 'ironhorn', 'bastion', 'hammerhead', 'bastion'];
+  let weapons = tier < 1 ? ['blaster', 'blaster', 'rocket'] : tier < 2 ? ['blaster', 'rocket', 'frost', 'flamer'] : ['rocket', 'shock', 'rail', 'mortar', 'blaster'];
+  // Far sectors use their own new weapons too.
+  const local = Object.keys(WEAPONS).filter(k => WEAPONS[k].sector && WEAPONS[k].sector <= w.sector);
+  if (local.length) weapons = weapons.concat(local, local);
+  const count = kind === 'boss' ? 3 + Math.floor(Math.min(tier, 3.5)) : 4 + Math.floor(Math.min(tier, 3.5) * 1.5);
   const lvl = Math.floor(tier);
   const out = [];
   for (let n = 0; n < count; n++) {
     out.push({ chassis: pool[n % pool.length], weapon: weapons[(n * 7 + worldIndex) % weapons.length], lvl });
   }
   if (kind === 'battle' && tier >= 2) out.push({ chassis: 'skybreaker', weapon: 'rocket', lvl });
+  if (kind === 'battle' && tier >= 3.5) out.push({ chassis: 'dawnhammer', weapon: weapons[worldIndex % weapons.length], lvl });
   return out;
 }
 

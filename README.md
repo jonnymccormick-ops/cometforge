@@ -8,7 +8,13 @@ Lead a clan, pick a squad of five mechs, and battle rival clans across the galax
 
 ## What's in it
 
-- **Galaxy map:** three worlds (Ember Reach, Frostwake Hollow, Voltspire), each ruled by a rival clan with a Boss Titan to beat.
+- **Galaxy map:** a scrolling map of space with four sectors and twelve worlds. Beat a world's Boss Titan to fly to the next one.
+  - **Cinder Reach:** Ember Reach (lava), Frostwake Hollow (ice and snow), Voltspire (lightning).
+  - **Verdant Rift:** Mossgarde (toxic swamps), Dunescar (sinking sand and sandstorms), Abyssia (boiling geysers).
+  - **Crimson Expanse:** Crystallis (crystal spikes), Gravara (meteors and heavy mud), Scorchfall (lava and flaming meteors).
+  - **The Void Frontier:** Nullhaven (endless night and ice), Solara Prime (solar flares), The Rift Core (the final battle).
+- **New clans in each sector:** Bramblekin, Rustmaw, Tidecaller, Prismara, Gravlock, Scorchwing, Nullwarden, Solaris and Voidborn, each with its own skill.
+- **Sector unlocks:** new shop weapons (Thorn Needler, Tide Harpoon, Prism Scatter, Gravity Bomb, Nova Lance, Void Swarm), new fusions, and new Mothership specials (EMP Storm, Orbital Hammer, Solar Sweep).
 - **World hazards:** lava pools, slippery ice, snow and lightning storms.
 - **Difficulty:** Easy (the default), Normal or Hard, in Settings or on the Galaxy screen. Easy has fewer enemies that hit softer and miss more, no enemy Titans in normal battles, weaker bosses and stronger aim help.
 - **Squad of five plus a Titan:** five mech slots and one Titan slot. Drive one mech and swap to any other mid-battle. Titans are four times the size and power. The hangar shows the squad standing in bays 1 to 5 and the Titan on its raised bay.

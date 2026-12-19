@@ -152,6 +152,12 @@ export function weaponIcon(w) {
 }
 
 export function strikeIcon(k) {
+  if (k === 'emp') return svg(`<circle cx="32" cy="34" r="24" fill="none" stroke="#5fe1ff" stroke-width="3" opacity=".5"/><circle cx="32" cy="34" r="14" fill="none" stroke="#5fe1ff" stroke-width="3"/>
+    <path d="M34 14 L24 36 H31 L27 54 L42 30 H34 L38 14Z" fill="#fff27a" stroke="#0c1220" stroke-width="1"/>`);
+  if (k === 'hammer') return svg(`<rect x="20" y="4" width="24" height="28" rx="2" fill="#8a94a8" stroke="#0c1220" stroke-width="1.5"/><path d="M24 10 h16 M24 16 h16" stroke="#c9d2e3" stroke-width="2"/>
+    <path d="M26 32 L32 40 L38 32" fill="#ff7a1a"/><path d="M4 58 Q32 40 60 58Z" fill="#ffc61a"/><path d="M12 58 L20 46 M52 58 L44 46 M32 58 V46" stroke="#ff7a1a" stroke-width="3"/>`);
+  if (k === 'sweep') return svg(`${[8, 20, 32, 44, 56].map((x, i) => `<rect x="${x - 2.5}" y="${4 + i * 3}" width="5" height="${50 - i * 3}" fill="#ffb020" opacity="${0.45 + i * 0.12}"/>`).join('')}
+    <path d="M4 58 H60" stroke="#ff7a1a" stroke-width="4"/>`);
   if (k === 'rain') return svg(`${[[14, 6], [30, 14], [46, 4]].map(([x, y]) => `<g transform="translate(${x} ${y}) rotate(20)"><rect x="-3" y="0" width="6" height="18" rx="2" fill="#e8ecf2"/><path d="M-3 18 L0 24 L3 18Z" fill="#ff3b30"/><path d="M-2 0 L0 -6 L2 0Z" fill="#ffc61a"/></g>`).join('')}
     <path d="M6 56 Q32 44 58 56" fill="#ff7a1a" opacity=".8"/>`);
   return svg(`<rect x="22" y="6" width="20" height="10" rx="2" fill="#59667f" stroke="#0c1220" stroke-width="1.5"/>
