@@ -178,6 +178,10 @@ export function droneIcon(k) {
 
 export function upgradeIcon(k) {
   const up = `<path d="M50 30 L58 40 H53 V50 H47 V40 H42Z" fill="#3fae5a" stroke="#0c1220" stroke-width="1"/>`;
+  if (k === 'power') return svg(`<path d="M30 6 L14 36 H28 L22 58 L44 24 H30 L38 6Z" fill="#ffc61a" stroke="#0c1220" stroke-width="1.5"/>` + up);
+  if (k === 'speed') return svg(`<path d="M8 22 H30 M4 32 H34 M8 42 H30" stroke="#5fe1ff" stroke-width="4" stroke-linecap="round"/><path d="M34 20 L46 32 L34 44Z" fill="#5fe1ff"/>` + up);
+  if (k === 'range') return svg(`<circle cx="26" cy="32" r="20" fill="none" stroke="#9b6bff" stroke-width="2" stroke-dasharray="4 3"/><circle cx="26" cy="32" r="11" fill="none" stroke="#9b6bff" stroke-width="3"/><circle cx="26" cy="32" r="3.5" fill="#fff"/>` + up);
+  if (k === 'ultimate') return svg(`<path d="M8 46 L12 18 L22 30 L32 10 L42 30 L52 18 L56 46Z" fill="#f2c230" stroke="#0c1220" stroke-width="2"/><rect x="8" y="46" width="48" height="8" rx="2" fill="#c89a20" stroke="#0c1220" stroke-width="2"/><circle cx="32" cy="36" r="4" fill="#ff3b30"/>`);
   if (k === 'shield') return svg(`<path d="M8 46 A24 24 0 0 1 56 46" fill="#5fe1ff" opacity=".25" stroke="#5fe1ff" stroke-width="3"/>
     <rect x="22" y="32" width="20" height="16" rx="3" fill="#59667f"/><rect x="26" y="36" width="12" height="3" fill="#5fe1ff"/>` + up);
   if (k === 'weapon') return svg(`<circle cx="26" cy="32" r="16" fill="none" stroke="#ff7a1a" stroke-width="3"/><path d="M26 10 v12 M26 42 v12 M4 32 h12 M36 32 h12" stroke="#ff7a1a" stroke-width="3"/><circle cx="26" cy="32" r="4" fill="#ff3b30"/>` + up);

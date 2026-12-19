@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { diffOf,
   CLANS, CHASSIS, WEAPONS, STRIKES, GRID, CELL, HALF, MAX_H,
-  mechStats, makeEnemyMech,
+  mechStats, makeEnemyMech, upgradedWeapon, weaponLevels,
 } from './data.js';
 import { buildMech, buildDrone, buildPickup, buildStructure } from './models.js';
 import { GFX, solid, glow as glowMat, glowColor, toonColor, boxGeo, outlineMat, skyDome, groundTexture, useEnv, castShadows } from './gfx.js';
@@ -448,7 +448,11 @@ export class Battle {
     const m = {
       id: this.mechs.length, team, data, model, stats: st, clan: o.clan,
       name: boss ? boss.name : (team === 0 && data.name) || CHASSIS[data.chassis].name,
-      weapon: Object.assign({}, WEAPONS[data.weapon] || WEAPONS.blaster, { range: (WEAPONS[data.weapon] || WEAPONS.blaster).range * (st.range || 1) }),
+      weapon: (() => {
+        const key = WEAPONS[data.weapon] ? data.weapon : 'blaster';
+        const w = team === 0 && !boss ? upgradedWeapon(key, weaponLevels(this.save, key)) : WEAPONS[key];
+        return Object.assign({}, w, { range: w.range * (st.range || 1) });
+      })(),
       backCd: rand(2, 4),
       pos: new THREE.Vector3(x, 0, z), vel: V(), alt: st.fly ? 6 : st.hover ? 1.2 : 0,
       heading: team ? Math.PI : 0, aim: team ? Math.PI : 0, aimPitch: 0,

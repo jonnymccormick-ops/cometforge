@@ -228,6 +228,19 @@ export function buildMech(chassisKey, opts = {}) {
       muzzles.push(gun(torso, dark, glow, sx * 0.8 + side * 0.18, 2.3, -0.2, 1.3, 0.14));
     }
   }
+  // The Ultimate Titan wears a gold crown of fins and armoured shoulder plates.
+  if (ch.ultimate && !boss) {
+    const gold = metal(0xf2c230, { metalness: 0.85, roughness: 0.28 });
+    mats.push(gold);
+    for (const k of [-2, -1, 0, 1, 2]) {
+      const fin = part(cone(0.18, 0.9 - Math.abs(k) * 0.12, 4), gold, k * 0.32, headY + 1.0, -0.2, torso);
+      fin.rotation.z = -k * 0.18;
+    }
+    for (const side of [-1, 1]) {
+      part(box(1.0, 0.3, 1.3), gold, side * 1.55 * wide, 1.95, 0, torso);
+      part(box(0.5, 0.12, 0.08), glow, side * 1.55 * wide, 1.75, -0.66, torso).userData.noOutline = true;
+    }
+  }
   // Order muzzles right, left, shoulders so twin guns alternate.
   muzzles.sort((a, b) => a.parent.position.y - b.parent.position.y || b.parent.position.x - a.parent.position.x);
 

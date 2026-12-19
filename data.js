@@ -216,8 +216,15 @@ export const CHASSIS = {
   bastion:    { name: 'Bastion',    cls: 'Heavy',  hp: 290, speed: 7,   scale: 1.45, slots: 1, cost: 1300, salvage: 2,  dmg: 1.3 },
   skybreaker: { name: 'Skybreaker', cls: 'Titan',  hp: 600, speed: 6.5, scale: 4,    slots: 2, cost: 3000, salvage: 10, dmg: 4 },
   dawnhammer: { name: 'Dawnhammer', cls: 'Titan',  hp: 720, speed: 6,   scale: 4.3,  slots: 2, cost: 5200, salvage: 20, dmg: 4.4 },
+  ultimate:   { name: 'Ultimate Titan', cls: 'Titan', hp: 1400, speed: 7, scale: 4.8, slots: 2, cost: 200000, salvage: 0, dmg: 6, ultimate: true },
 };
-export const SHOP_MECHS = ['swiftwing', 'ironhorn', 'bastion', 'skybreaker', 'dawnhammer'];
+export const SHOP_MECHS = ['swiftwing', 'ironhorn', 'bastion', 'skybreaker', 'dawnhammer', 'ultimate'];
+
+// The Ultimate Titan has its own upgrade: one level, 1 to 20, that boosts
+// armour, shields and damage together. Every level costs 500,000.
+export const ULTIMATE_MAX = 20;
+export const ULTIMATE_UP_COST = 500000;
+export const ultimateLevel = (mech) => CHASSIS[mech.chassis]?.ultimate ? Math.max(1, Math.min(ULTIMATE_MAX, mech.ult || 1)) : 0;
 
 // ---------- Weapons ----------
 // kind: bolt (straight shot), rocket (slower, explodes), beam (instant),
@@ -351,6 +358,28 @@ export const isTitanChassis = (chassis) => CHASSIS[chassis]?.cls === 'Titan';
 // Can this mech use this weapon? Titans use Titan weapons; other mechs use the rest.
 export const fitsWeapon = (mech, key) => !!WEAPONS[key] && !!WEAPONS[key].titan === isTitanChassis(mech.chassis);
 export const defaultWeapon = (mech) => isTitanChassis(mech.chassis) ? 'titancannon' : 'blaster';
+
+// Weapon upgrades. Each kind of weapon has its own levels, shared by every
+// copy of it, so an upgrade stays with the weapon whichever mech carries it.
+export const MAX_WEAPON_UP = 5;
+export const WEAPON_UPS = {
+  power: { name: 'Power',     desc: 'Every shot hits harder (+15% a level).' },
+  speed: { name: 'Fire rate', desc: 'Shoots faster (+10% a level).' },
+  range: { name: 'Range',     desc: 'Reaches further (+10% a level).' },
+};
+export const weaponLevels = (save, key) => Object.assign({ power: 0, speed: 0, range: 0 }, save?.wup?.[key]);
+export const weaponMark = (save, key) => { const l = weaponLevels(save, key); return 1 + l.power + l.speed + l.range; };
+export function weaponUpCost(key, level) {
+  const w = WEAPONS[key];
+  const worth = w.cost || (w.fused ? 2400 : 0);
+  const base = Math.max(w.titan ? 900 : 250, Math.round(worth * 0.3 / 50) * 50);
+  return { credits: base * (level + 1), salvage: level >= 3 ? (level - 2) * (w.titan ? 3 : 2) : 0 };
+}
+export function upgradedWeapon(key, lv) {
+  const w = WEAPONS[key] || WEAPONS.blaster;
+  if (!lv) return w;
+  return Object.assign({}, w, { dmg: w.dmg * (1 + 0.15 * lv.power), rate: w.rate / (1 + 0.1 * lv.speed), range: w.range * (1 + 0.1 * lv.range), mark: 1 + lv.power + lv.speed + lv.range });
+}
 export const SHOP_WEAPONS = Object.keys(WEAPONS).filter(k => !WEAPONS[k].fused).sort((a, b) => (WEAPONS[a].sector || 0) - (WEAPONS[b].sector || 0) || WEAPONS[a].cost - WEAPONS[b].cost);
 
 // Fusion recipes: two weapons go in, one new weapon comes out.
@@ -447,6 +476,7 @@ export function sellValue(mech) {
   const ch = CHASSIS[mech.chassis];
   let up = 0;
   for (const k of ['shield', 'armour', 'weapon']) for (let l = 0; l < (mech.up?.[k] || 0); l++) up += Math.round(120 * (l + 1) * clsMult(ch));
+  if (ch.ultimate) up += ((mech.ult || 1) - 1) * ULTIMATE_UP_COST;
   return { credits: Math.max(150, Math.round(ch.cost * 0.5)) + Math.round(up * 0.4), salvage: Math.floor((ch.salvage || 0) / 2) };
 }
 
@@ -459,13 +489,14 @@ export function mechStats(mech) {
   const arms = PARTS.arms[pa.arms] || PARTS.arms.single;
   const head = PARTS.head[pa.head] || PARTS.head.visor;
   const back = PARTS.back[pa.back] || PARTS.back.none;
-  const hp = Math.round(ch.hp * (1 + 0.18 * up.armour) * (1 + (head.armour || 0) + (back.armour || 0)));
+  const ul = ch.ultimate ? Math.max(1, Math.min(ULTIMATE_MAX, mech.ult || 1)) - 1 : 0;
+  const hp = Math.round(ch.hp * (1 + 0.18 * up.armour) * (1 + (head.armour || 0) + (back.armour || 0)) * (1 + 0.12 * ul));
   return {
     hp,
-    shield: Math.round(ch.hp * 0.35 * (1 + 0.25 * up.shield) * (1 + (head.shield || 0))),
+    shield: Math.round(ch.hp * 0.35 * (1 + 0.25 * up.shield) * (1 + (head.shield || 0)) * (1 + 0.12 * ul)),
     speed: ch.speed * legs.speed * (1 + (back.speed || 0)),
     scale: ch.scale,
-    dmgMult: (ch.dmg || 1) * (1 + 0.16 * up.weapon) * arms.dmg,
+    dmgMult: (ch.dmg || 1) * (1 + 0.16 * up.weapon) * arms.dmg * (1 + 0.1 * ul),
     rateMult: arms.rate,
     guns: arms.guns,
     extra: arms.extra || 0,
@@ -505,6 +536,9 @@ export const MEDALS = [
   { id: 'signal',    name: 'Signal Keeper',    desc: 'Capture all the beacons in a mission.' },
   { id: 'rushmaster', name: 'Boss Rusher',     desc: 'Win a boss rush.' },
   { id: 'bossmaker', name: 'Boss Maker',       desc: 'Build your own Boss Titan and beat it.' },
+  { id: 'gunsmith',  name: 'Gunsmith',         desc: 'Max out one upgrade on a weapon.' },
+  { id: 'ultimate',  name: 'Ultimate Pilot',   desc: 'Buy the Ultimate Titan.' },
+  { id: 'legend',    name: 'Legend',           desc: 'Take the Ultimate Titan to level 20.' },
   { id: 'voyager',   name: 'Deep Space Voyager', desc: 'Reach The Void Frontier.' },
   { id: 'wrecker',   name: 'Wrecking Crew',    desc: 'Knock down 100 building blocks.' },
   { id: 'smasher',   name: 'City Smasher',     desc: 'Knock down 1,000 building blocks.' },
@@ -541,7 +575,7 @@ export function newSave() {
     mechs, squad: mechs.map(m => m.uid),
     armoury: { blaster: 1, rocket: 0, flamer: 0, rail: 0, frost: 0, shock: 0, mortar: 0 },
     recipes: [], strikes: { laser: true, rain: false, emp: false, hammer: false, sweep: false }, strike: 'laser',
-    drone: { magnet: 0, zapper: 0 },
+    drone: { magnet: 0, zapper: 0 }, wup: {},
     parts: { legs: ['walker'], arms: ['single'], head: ['visor'], back: ['none'] },
     league: newLeague(0, 1),
     progress: Object.fromEntries(WORLDS.map(w => [w.id, { battle: false, boss: false }])),

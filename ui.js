@@ -661,13 +661,14 @@ function makeLeagueMission() {
 RENDER.hangar = () => {
   const el = $('hangar');
   el.innerHTML = `${topbar('Hangar')}<div class="side"><div class="tabs">
-      ${[['squad', 'Squad'], ['shop', 'Shop'], ['fusion', 'Fusion Lab']].map(([k, n]) => `<button data-tab="${k}" class="${hangarTab === k ? 'on' : ''}">${n}</button>`).join('')}
+      ${[['squad', 'Squad'], ['shop', 'Shop'], ['wup', 'Weapon upgrades'], ['fusion', 'Fusion Lab']].map(([k, n]) => `<button data-tab="${k}" class="${hangarTab === k ? 'on' : ''}">${n}</button>`).join('')}
     </div><div id="hBody"></div></div>`;
   bindGo(el);
   el.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { hangarTab = b.dataset.tab; sfx('ui'); RENDER.hangar(); });
   const body = $('hBody');
   if (hangarTab === 'squad') hangarSquad(body);
   else if (hangarTab === 'shop') hangarShop(body);
+  else if (hangarTab === 'wup') weaponUpgrades(body);
   else fusionLab(body);
 };
 
@@ -686,7 +687,7 @@ function hangarSquad(body) {
     const can = inSq || D.canJoinSquad(save, m);
     const bay = inSq ? (titan ? 'Titan bay' : 'Bay ' + (squadMechs().filter(x => !D.isTitan(x)).indexOf(m) + 1)) : '';
     return `<div class="card pc ${m.uid === hangarLook ? 'sel' : ''}" data-look="${m.uid}">${mechPic(m, 'full', accent)}<h3>${esc(m.name)}</h3><p>${esc(mechLine(m))}</p>
-      <button class="wbtn" data-wpick="${m.uid}">${weaponIcon(D.WEAPONS[m.weapon])}<span>${D.WEAPONS[m.weapon].name}</span><b>Change</b></button>
+      <button class="wbtn" data-wpick="${m.uid}">${weaponIcon(D.WEAPONS[m.weapon])}<span>${D.WEAPONS[m.weapon].name}${markTag(m.weapon)}</span><b>Change</b></button>
       <div class="row">${bay ? `<span class="tag ${titan ? 't' : ''}">${bay}</span>` : ''}
       <button data-sq="${m.uid}" ${can ? '' : 'disabled'} class="${inSq ? 'ghost' : ''}">${inSq ? 'Take out' : can ? 'Add to squad' : titan ? 'Titan bay full' : 'Squad full'}</button>
       <button class="ghost" data-ws="${m.uid}">Workshop</button>
@@ -756,7 +757,7 @@ function sellMech(uid) {
 function hangarShop(body) {
   const mechCards = D.SHOP_MECHS.map(k => {
     const c = D.CHASSIS[k];
-    return `<div class="card pc">${mechPic(D.newMech(k), 'full', D.CLANS[save.clan || 'thornroot'].color)}<h3>${c.name}</h3><p>${c.cls}${c.cls === 'Titan' ? ': 4x the size and power. Goes in the Titan bay.' : ''}</p>
+    return `<div class="card pc">${mechPic(D.newMech(k), 'full', D.CLANS[save.clan || 'thornroot'].color)}<h3>${c.name}</h3><p>${c.ultimate ? 'The biggest Titan of all. Has its own Ultimate level, 1 to 20, at 500,000 a level.' : c.cls + (c.cls === 'Titan' ? ': 4x the size and power. Goes in the Titan bay.' : '')}</p>
       <p>Armour ${c.hp} · Speed ${c.speed}</p><div class="row">${price(c.cost, c.salvage)}<button data-buy-mech="${k}" ${canPay(c.cost, c.salvage) ? '' : 'disabled'}>Buy</button></div></div>`;
   }).join('');
   const reached = D.sectorReached(save);
@@ -794,6 +795,7 @@ function hangarShop(body) {
     if (D.canJoinSquad(save, m)) { save.squad.push(m.uid); D.fixSquad(save); }
     hangarLook = m.uid;
     if (c.cls === 'Titan') award('bigboots');
+    if (c.ultimate) award('ultimate');
     persist(); toast(`${c.name} joined your hangar!`); previewMech(m); RENDER.hangar();
   });
   body.querySelectorAll('[data-buy-w]').forEach(b => b.onclick = () => {
@@ -912,6 +914,7 @@ function wsPaint(body, m) {
 
 function wsUpgrades(body, m) {
   const st = D.mechStats(m);
+  if (D.CHASSIS[m.chassis].ultimate) return wsUltimate(body, m, st);
   const rows = [['armour', 'Armour', 'More health before your mech powers down.'], ['shield', 'Shields', 'A force field that soaks up hits and refills.'], ['weapon', 'Weapon power', 'Every shot hits harder.']];
   body.innerHTML = `<p>Armour ${st.hp} · Shields ${st.shield} · Speed ${st.speed.toFixed(1)} · Damage ×${st.dmgMult.toFixed(2)}</p>` + rows.map(([k, n, d]) => {
     const lvl = m.up[k], cost = D.statUpCost(m, k);
@@ -923,10 +926,76 @@ function wsUpgrades(body, m) {
     if (!pay(D.statUpCost(m, k))) return;
     m.up[k]++; persist(); RENDER.workshop();
   });
+  body.insertAdjacentHTML('beforeend', `<h3 style="margin-top:14px">${esc(D.WEAPONS[m.weapon].name)} upgrades</h3><p class="muted">These stay with the weapon, whichever mech carries it.</p>${wupRows(m.weapon)}`);
+  bindWup(body, () => RENDER.workshop());
 }
 
 // ----- Weapons: equip and unequip -----
-const wStats = (w) => `Damage ${w.dmg}${w.multi ? ' ×' + w.multi : ''} · Range ${w.range}${w.splash ? ' · Blast' : ''}${w.burn || w.fire ? ' · Fire' : ''}${w.freeze ? ' · Slows' : ''}${w.chain ? ' · Chains ' + w.chain : ''}`;
+const wStats = (w) => `Damage ${Math.round(w.dmg)}${w.multi ? ' ×' + w.multi : ''} · Range ${Math.round(w.range)}${w.splash ? ' · Blast' : ''}${w.burn || w.fire ? ' · Fire' : ''}${w.freeze ? ' · Slows' : ''}${w.chain ? ' · Chains ' + w.chain : ''}`;
+
+// ----- Weapon upgrades -----
+const markTag = (k) => { const mk = D.weaponMark(save, k); return mk > 1 ? ` <span class="tag">Mk ${mk}</span>` : ''; };
+function wupRows(k) {
+  const lv = D.weaponLevels(save, k);
+  return Object.entries(D.WEAPON_UPS).map(([t, u]) => {
+    const l = lv[t], c = D.weaponUpCost(k, l);
+    return `<div class="stat">${upgradeIcon(t)}<b>${u.name}</b><div><div class="pips">${Array.from({ length: D.MAX_WEAPON_UP }, (_, i) => `<i class="${i < l ? 'on' : ''}"></i>`).join('')}</div><span class="muted" style="font-size:13px">${u.desc}</span></div>
+      ${l >= D.MAX_WEAPON_UP ? '<span class="tag">Max</span>' : `<button data-wup="${k}:${t}" ${canPay(c.credits, c.salvage) ? '' : 'disabled'}>+ ${price(c.credits, c.salvage)}</button>`}</div>`;
+  }).join('');
+}
+function bindWup(body, redraw) {
+  body.querySelectorAll('[data-wup]').forEach(b => b.onclick = () => {
+    const [k, t] = b.dataset.wup.split(':');
+    const lv = D.weaponLevels(save, k);
+    if (lv[t] >= D.MAX_WEAPON_UP) return;
+    const c = D.weaponUpCost(k, lv[t]);
+    if (!pay(c.credits, c.salvage)) return;
+    lv[t]++;
+    save.wup = save.wup || {}; save.wup[k] = lv;
+    if (lv[t] >= D.MAX_WEAPON_UP) award('gunsmith');
+    persist(); toast(`${D.WEAPONS[k].name} is now Mk ${D.weaponMark(save, k)}!`); redraw();
+  });
+}
+// Weapons you own: in the armoury, fitted to a mech, or a free starter gun.
+function allOwnedWeapons() {
+  const keys = new Set(['blaster', 'titancannon']);
+  for (const [k, n] of Object.entries(save.armoury)) if (n > 0 && D.WEAPONS[k]) keys.add(k);
+  for (const m of save.mechs) if (D.WEAPONS[m.weapon]) keys.add(m.weapon);
+  return [...keys];
+}
+let wupPick = null;
+function weaponUpgrades(body) {
+  const owned = allOwnedWeapons();
+  if (!owned.includes(wupPick)) wupPick = save.mechs.find(m => save.squad.includes(m.uid))?.weapon || owned[0];
+  const tile = (k) => { const w = D.WEAPONS[k], used = save.mechs.filter(m => m.weapon === k).length;
+    return `<button class="wpick ${k === wupPick ? 'on' : ''}" data-wsel="${k}" style="${k === wupPick ? 'border-color:var(--cyan)' : ''}">${weaponIcon(w)}${w.name}${markTag(k)}${used ? ` <span class="muted">· on ${used}</span>` : ''}</button>`; };
+  const mechW = owned.filter(k => !D.WEAPONS[k].titan), titanW = owned.filter(k => D.WEAPONS[k].titan);
+  const w = D.WEAPONS[wupPick], up = D.upgradedWeapon(wupPick, D.weaponLevels(save, wupPick));
+  body.innerHTML = `<p>Make your weapons stronger. Each weapon has Power, Fire rate and Range, up to 5 levels each. An upgrade works on every copy of that weapon, on any mech.</p>
+    <p><b>Mech weapons</b></p><div class="toolset">${mechW.map(tile).join('')}</div>
+    ${titanW.length ? `<p><b>Titan weapons</b></p><div class="toolset">${titanW.map(tile).join('')}</div>` : ''}
+    <div class="card" style="margin-top:12px"><h3>${weaponIcon(w)} ${w.name}${markTag(wupPick)}</h3><p>${wStats(up)} · ${(1 / up.rate).toFixed(1)} shots a second</p>${wupRows(wupPick)}</div>`;
+  body.querySelectorAll('[data-wsel]').forEach(b => b.onclick = () => { wupPick = b.dataset.wsel; sfx('ui'); RENDER.hangar(); });
+  bindWup(body, () => RENDER.hangar());
+}
+
+// The Ultimate Titan's own upgrade: one level, 1 to 20.
+function wsUltimate(body, m, st) {
+  const lvl = D.ultimateLevel(m), cost = D.ULTIMATE_UP_COST;
+  body.innerHTML = `<p>Armour ${st.hp} · Shields ${st.shield} · Speed ${st.speed.toFixed(1)} · Damage ×${st.dmgMult.toFixed(2)}</p>
+    <div class="stat">${upgradeIcon('ultimate')}<b>Ultimate level ${lvl}</b><div><div class="pips">${Array.from({ length: D.ULTIMATE_MAX }, (_, i) => `<i class="${i < lvl ? 'on' : ''}"></i>`).join('')}</div>
+      <span class="muted" style="font-size:13px">Each level adds armour, shields and damage all at once.</span></div>
+      ${lvl >= D.ULTIMATE_MAX ? '<span class="tag">Max</span>' : `<button id="ultUp" ${canPay(cost) ? '' : 'disabled'}>+ ${fmt(cost)}</button>`}</div>
+    ${lvl < D.ULTIMATE_MAX ? `<p class="muted">You have ${fmt(save.credits)} cash. Level ${lvl + 1} costs ${fmt(cost)}.</p>` : '<p><b>Level 20. This Titan is a legend.</b></p>'}
+    <h3 style="margin-top:14px">${esc(D.WEAPONS[m.weapon].name)} upgrades</h3><p class="muted">These stay with the weapon, whichever mech carries it.</p>${wupRows(m.weapon)}`;
+  if ($('ultUp')) $('ultUp').onclick = () => {
+    if (!pay(cost)) return;
+    m.ult = lvl + 1;
+    if (m.ult >= D.ULTIMATE_MAX) award('legend');
+    persist(); toast(`${m.name} reached Ultimate level ${m.ult}!`); RENDER.workshop();
+  };
+  bindWup(body, () => RENDER.workshop());
+}
 function ownedWeapons() { return Object.keys(D.WEAPONS).filter(k => (save.armoury[k] || 0) > 0); }
 // Put a weapon from the armoury on a mech. The old one goes back into the armoury.
 // The Pulse Blaster is free, so a mech can always fall back to it.
