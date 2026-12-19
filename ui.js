@@ -757,7 +757,7 @@ function sellMech(uid) {
 function hangarShop(body) {
   const mechCards = D.SHOP_MECHS.map(k => {
     const c = D.CHASSIS[k];
-    return `<div class="card pc">${mechPic(D.newMech(k), 'full', D.CLANS[save.clan || 'thornroot'].color)}<h3>${c.name}</h3><p>${c.ultimate ? 'The biggest Titan of all. Has its own Ultimate level, 1 to 20, at 500,000 a level.' : c.cls + (c.cls === 'Titan' ? ': 4x the size and power. Goes in the Titan bay.' : '')}</p>
+    return `<div class="card pc">${mechPic(D.newMech(k), 'full', D.CLANS[save.clan || 'thornroot'].color)}<h3>${c.name}</h3><p>${c.ultimate ? 'The biggest Titan of all. Has its own Ultimate level, 1 to 20, at 50,000 a level.' : c.cls + (c.cls === 'Titan' ? ': 4x the size and power. Goes in the Titan bay.' : '')}</p>
       <p>Armour ${c.hp} · Speed ${c.speed}</p><div class="row">${price(c.cost, c.salvage)}<button data-buy-mech="${k}" ${canPay(c.cost, c.salvage) ? '' : 'disabled'}>Buy</button></div></div>`;
   }).join('');
   const reached = D.sectorReached(save);
@@ -1326,6 +1326,7 @@ function applyResult(b) {
   else if (mi.kind === 'rush') bonus = won ? 700 + 220 * wi : 80;
   else if (MISSION_KINDS[mi.kind]) bonus = won ? 280 + 130 * wi : 50;
   else bonus = won ? 150 : 0;
+  bonus = Math.round(bonus * D.PAY_MULT);
   const xp = (won ? 80 : 30) + t.kills * 12 + (t.bossDown ? 150 : 0) + Math.floor(t.blocks / 10);
   save.credits += t.credits + bonus;
   save.salvage += t.salvage;

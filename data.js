@@ -221,9 +221,11 @@ export const CHASSIS = {
 export const SHOP_MECHS = ['swiftwing', 'ironhorn', 'bastion', 'skybreaker', 'dawnhammer', 'ultimate'];
 
 // The Ultimate Titan has its own upgrade: one level, 1 to 20, that boosts
-// armour, shields and damage together. Every level costs 500,000.
+// armour, shields and damage together. Every level costs 50,000.
 export const ULTIMATE_MAX = 20;
-export const ULTIMATE_UP_COST = 500000;
+export const ULTIMATE_UP_COST = 50000;
+// Battle prize money is tripled, so big goals like the Ultimate Titan feel reachable.
+export const PAY_MULT = 3;
 export const ultimateLevel = (mech) => CHASSIS[mech.chassis]?.ultimate ? Math.max(1, Math.min(ULTIMATE_MAX, mech.ult || 1)) : 0;
 
 // ---------- Weapons ----------
